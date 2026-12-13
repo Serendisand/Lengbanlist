@@ -15,8 +15,14 @@ public record FreezeEntry(
         Objects.requireNonNull(reason, "Reason cannot be null");
     }
 
-    public String key() {
+    /** 冻结记录的存储键（小写玩家名）。 */
+    public String storageKey() {
         return player.toLowerCase(java.util.Locale.ROOT);
+    }
+
+    @Deprecated
+    public String key() {
+        return storageKey();
     }
 
     public String getPlayer() { return player; }

@@ -2,7 +2,7 @@ package org.leng.integration;
 
 import org.leng.Lengbanlist;
 import org.leng.models.Model;
-import org.leng.integration.CustomModel;
+import org.leng.integration.YamlModel;
 import org.bukkit.configuration.ConfigurationSection;
 import org.bukkit.configuration.InvalidConfigurationException;
 import org.bukkit.configuration.file.FileConfiguration;
@@ -25,7 +25,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import org.leng.gui.GuiSessionManager;
+import org.leng.gui.GuiSessionStore;
 import java.util.Locale;
 
 public class ModelManager {
@@ -144,7 +144,7 @@ public class ModelManager {
                     continue;
                 }
 
-                CustomModel model = new CustomModel(modelName, yaml, baseConfig);
+                YamlModel model = new YamlModel(modelName, yaml, baseConfig);
                 models.put(lowerName, model);
             } catch (Exception e) {
                 if (e instanceof org.bukkit.configuration.InvalidConfigurationException) {
@@ -186,6 +186,12 @@ public class ModelManager {
         loadCustomModels();
 
         String modelName = Lengbanlist.getInstance().getConfig().getString("Model", "Default");
+        if (!models.containsKey(modelName.toLowerCase(Locale.ROOT))) {
+            // 与首次加载保持一致：模型文件被删掉后回退 Default，而不是继续挂着旧对象。
+            Lengbanlist.getInstance().getLogger().warning("配置的模型 " + modelName
+                    + " 当前不可用，回退到 Default");
+            modelName = "Default";
+        }
         switchModel(modelName.toLowerCase(Locale.ROOT));
         Lengbanlist.getInstance().getServer().getConsoleSender().sendMessage("§a模型已重新加载，当前模型: " + currentModel.getName());
     }
@@ -238,7 +244,7 @@ public class ModelManager {
     };
 
     public void openModelSelectionUI(Player player) {
-        openModelSelectionUI(player, Lengbanlist.getInstance().getGuiSessionManager()
+        openModelSelectionUI(player, Lengbanlist.getInstance().getGuiSessionStore()
                 .getPage(player.getUniqueId(), MODEL_VIEW));
     }
 
@@ -250,7 +256,7 @@ public class ModelManager {
         int totalPages = Math.max(1, (names.size() + perPage - 1) / perPage);
         int safePage = Math.max(0, Math.min(page, totalPages - 1));
 
-        GuiSessionManager sessions = Lengbanlist.getInstance().getGuiSessionManager();
+        GuiSessionStore sessions = Lengbanlist.getInstance().getGuiSessionStore();
 
         Inventory modelSelectionUI = Bukkit.createInventory(null, 54, MODEL_UI_TITLE);
 

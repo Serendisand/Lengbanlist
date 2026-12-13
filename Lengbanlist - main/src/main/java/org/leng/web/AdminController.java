@@ -5,13 +5,13 @@ import com.google.gson.JsonParser;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
 import org.leng.Lengbanlist;
-import org.leng.util.SchedulerUtils;
+import org.leng.util.ServerScheduler;
 
 import java.io.IOException;
 
 public class AdminController extends WebController {
 
-    public AdminController(Lengbanlist plugin, AuthManager authManager) {
+    public AdminController(Lengbanlist plugin, WebAuthManager authManager) {
         super(plugin, authManager);
     }
 
@@ -47,10 +47,17 @@ public class AdminController extends WebController {
             result.addProperty("message", "Web 配置已热重载");
             WebResponse.sendJson(exchange, 200, result.toString());
 
-            SchedulerUtils.runTask(plugin, () -> {
-                if (!plugin.reloadWebServer()) {
-                    plugin.getLogger().warning("Web 热重载失败：web.jwt-secret / web.admin-password 校验未通过，"
-                            + "面板已下线，请修正配置后再次重载或重启服务器");
+            ServerScheduler.runTask(plugin, () -> {
+                try {
+                    // 面板地址/账号/密码都来自磁盘上的 config.yml；不重新读盘，
+                    // 这个接口就只是把 Web 服务原地重启一遍，管理员改的配置不会生效。
+                    plugin.reloadConfig();
+                    if (!plugin.reloadWebServer()) {
+                        plugin.getLogger().warning("Web 热重载失败：web.jwt-secret / web.admin-password 校验未通过，"
+                                + "面板已下线，请修正配置后再次重载或重启服务器");
+                    }
+                } catch (Exception e) {
+                    plugin.getLogger().warning("Web 热重载时读取配置失败: " + e.getMessage());
                 }
             });
         } catch (IOException e) {
@@ -73,7 +80,7 @@ public class AdminController extends WebController {
 
         org.leng.api.BroadcastService broadcast = plugin.getBroadcastService();
         if (broadcast == null) {
-            WebResponse.sendError(exchange, 503, "广播扩展未安装");
+            WebResponse.sendError(exchange, 503, "广播服务不可用");
             return;
         }
 
@@ -82,7 +89,7 @@ public class AdminController extends WebController {
             boolean completed = runSync(exchange, () -> sent.set(broadcast.broadcastNow(null)));
             if (!completed) return;
             if (!sent.get()) {
-                WebResponse.sendError(exchange, 500, "广播失败：请检查广播扩展的消息配置");
+                WebResponse.sendError(exchange, 500, "广播失败：请检查 broadcast.yml 的消息配置或当前是否有在线玩家");
                 return;
             }
 

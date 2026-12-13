@@ -9,7 +9,7 @@ import org.leng.api.ExtensionLoadException;
 import org.leng.api.LengbanlistExtension;
 import org.leng.api.SelfGatedExtension;
 import org.leng.extension.ExtensionRegistry;
-import org.leng.util.SchedulerUtils;
+import org.leng.util.ServerScheduler;
 import org.luaj.vm2.LuaError;
 import org.luaj.vm2.LuaValue;
 import org.luaj.vm2.Varargs;
@@ -65,7 +65,7 @@ public final class LuaExtension implements LengbanlistExtension, SelfGatedExtens
     private LuaSandbox sandbox;
     private LuaEventBridge events;
     private LuaValue onDisable;
-    private final Map<Integer, SchedulerUtils.SchedulerTask> tasks = new LinkedHashMap<>();
+    private final Map<Integer, ServerScheduler.SchedulerTask> tasks = new LinkedHashMap<>();
     private int nextTaskHandle = 1;
     private boolean poisoned;
     private String disabledReason = "";
@@ -108,7 +108,7 @@ public final class LuaExtension implements LengbanlistExtension, SelfGatedExtens
 
     @Override
     public boolean isFeatureEnabled(String feature) {
-        return enabled();
+        return isEnabled();
     }
 
     @Override
@@ -118,7 +118,7 @@ public final class LuaExtension implements LengbanlistExtension, SelfGatedExtens
         events = new LuaEventBridge(this);
 
         LuaCommandBridge commands = new LuaCommandBridge(this, context.commands());
-        sandbox.globals().set("leng", new LuaFacade(this, commands, events).table());
+        sandbox.getGlobals().set("leng", new LuaApiFacade(this, commands, events).table());
 
         loading = true;
         try {
@@ -132,7 +132,7 @@ public final class LuaExtension implements LengbanlistExtension, SelfGatedExtens
             throw new ExtensionLoadException("脚本要求 API " + requiredApi
                     + "，当前核心提供的是 " + API_VERSION);
         }
-        onDisable = sandbox.globals().get("on_disable");
+        onDisable = sandbox.getGlobals().get("on_disable");
         if (!onDisable.isfunction()) {
             onDisable = null;
         }
@@ -148,7 +148,7 @@ public final class LuaExtension implements LengbanlistExtension, SelfGatedExtens
             events.unregister();
             events = null;
         }
-        for (SchedulerUtils.SchedulerTask task : tasks.values()) {
+        for (ServerScheduler.SchedulerTask task : tasks.values()) {
             task.cancel();
         }
         tasks.clear();
@@ -167,7 +167,7 @@ public final class LuaExtension implements LengbanlistExtension, SelfGatedExtens
      *
      * <p>它就是"这个功能开不开"的唯一来源，核心 {@code config.yml} 里没有对应的键。
      */
-    public boolean enabled() {
+    public boolean isEnabled() {
         FileConfiguration current = config;
         return current == null || current.getBoolean("enabled", true);
     }
@@ -183,7 +183,9 @@ public final class LuaExtension implements LengbanlistExtension, SelfGatedExtens
 
     private String readEntry() throws ExtensionLoadException {
         try {
-            return Files.readString(script.toPath(), StandardCharsets.UTF_8);
+            String source = Files.readString(script.toPath(), StandardCharsets.UTF_8);
+            // 记事本保存的 UTF-8 可能带 BOM，LuaJ 会把它当成非法首字符。
+            return source.startsWith("﻿") ? source.substring(1) : source;
         } catch (Exception e) {
             throw new ExtensionLoadException("读取 " + script.getName() + " 失败: " + e.getMessage());
         }
@@ -199,7 +201,7 @@ public final class LuaExtension implements LengbanlistExtension, SelfGatedExtens
         LuaValue chunk;
         try {
             // 脚本名写成相对路径：报错栈里出现的是 extensions/tp.lua，管理员照着就能找到文件
-            chunk = sandbox.globals().load(source, "@" + LuaLoader.DIRECTORY + "/" + id + ENTRY_SUFFIX);
+            chunk = sandbox.getGlobals().load(source, "@" + LuaExtensionLoader.DIRECTORY + "/" + id + ENTRY_SUFFIX);
         } catch (LuaError error) {
             throw new ExtensionLoadException("脚本语法错误: " + error.getMessage());
         }
@@ -246,20 +248,24 @@ public final class LuaExtension implements LengbanlistExtension, SelfGatedExtens
         disabledReason = reason;
         try {
             // 延后一拍再摘自己：中断可能发生在命令分派的中途，当场改注册表会打到正在遍历的表。
-            SchedulerUtils.runTask(plugin, () -> registry.unregister(id));
+            ServerScheduler.runTask(plugin, () -> registry.unregister(id));
         } catch (Exception e) {
             registry.unregister(id);
         }
     }
 
     /** 因超时/崩溃被强制停用的原因；正常运行返回空串。给 {@code /lban ext list} 用。 */
-    public String disabledReason() {
+    public String getDisabledReason() {
         return poisoned ? disabledReason : "";
     }
 
     int scheduleTask(int delayTicks, int periodTicks, LuaValue body) {
         int handle = nextTaskHandle++;
         Runnable wrapper = () -> {
+            // 开关关掉/扩展被停用后，已排入调度器的任务也要立刻哑火。
+            if (!isEnabled() || poisoned) {
+                return;
+            }
             try {
                 runScript(body, LuaValue.NONE, "定时任务");
             } finally {
@@ -270,15 +276,15 @@ public final class LuaExtension implements LengbanlistExtension, SelfGatedExtens
                 }
             }
         };
-        SchedulerUtils.SchedulerTask task = periodTicks > 0
-                ? SchedulerUtils.runTaskTimer(plugin, wrapper, Math.max(0, delayTicks), periodTicks)
-                : SchedulerUtils.runTaskLater(plugin, wrapper, Math.max(0, delayTicks));
+        ServerScheduler.SchedulerTask task = periodTicks > 0
+                ? ServerScheduler.runTaskTimer(plugin, wrapper, Math.max(0, delayTicks), periodTicks)
+                : ServerScheduler.runTaskLater(plugin, wrapper, Math.max(0, delayTicks));
         tasks.put(handle, task);
         return handle;
     }
 
     void cancelTask(int handle) {
-        SchedulerUtils.SchedulerTask task = tasks.remove(handle);
+        ServerScheduler.SchedulerTask task = tasks.remove(handle);
         if (task != null) {
             task.cancel();
         }

@@ -218,6 +218,7 @@ class ReportManagerTest {
     @Test
     void disablesAndEnablesReporting() {
         when(db.upsertReportBan(any(ReportBanEntry.class))).thenReturn(true);
+        when(db.deleteReportBan("Alex")).thenReturn(true);
         when(db.getReportBan("Alex")).thenReturn(
                 new ReportBanEntry("Alex", "Admin", Long.MAX_VALUE, "滥用举报"));
 

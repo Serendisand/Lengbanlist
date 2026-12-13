@@ -207,7 +207,7 @@ public final class MyExtension extends LengbanlistExtensionPlugin {
     protected void onExtensionEnable(ExtensionContext context) {
         // 1) 注册命令：挂成 /lban welcome <玩家>，与内置命令走同一条注册路径，
         //    权限、别名、补全、/lban help 过滤由核心统一处理
-        context.commands().register(CommandSpec.sub(
+        context.commands().register(CommandSpec.subcommand(
                 "welcome", "lban", id(), "lengbanlist.welcome",
                 "/lban welcome <玩家>", "给玩家发欢迎语",
                 (sender, command, label, args) -> {
@@ -309,7 +309,7 @@ cp target/*.jar 服务端/plugins/   # 丢进 plugins，与 Lengbanlist-*.jar �
 
 | 方法 | 说明 |
 | --- | --- |
-| `String apiVersion()` | 契约版本，形如 `2.3.0`（与插件版本解耦，插件升级不会变） |
+| `String getApiVersion()` | 契约版本，形如 `2.4.0`（与插件版本解耦，插件升级不会变） |
 | `ExtensionContext enable(LengbanlistExtension)` | 校验 `requiredApi`、建上下文、调 `onEnable`、接入命令表。失败抛 `ExtensionLoadException` |
 | `void disable(String extensionId)` | 停用并注销命令；未注册时是空操作 |
 | `boolean isEnabled(String)` | 是否已启用 |
@@ -338,7 +338,7 @@ cp target/*.jar 服务端/plugins/   # 丢进 plugins，与 Lengbanlist-*.jar �
 | `register(CommandSpec...)` | 注册命令；不完整的声明会被拒绝并抛异常 |
 | `registeredNames()` | 本扩展已注册的命令名 |
 | `CommandSpec.of(name, feature, permission, usage, description, executor)` | 顶层命令（`/ban` 这类） |
-| `CommandSpec.sub(name, parent, feature, permission, usage, description, executor)` | 子命令，`parent="lban"` 即 `/lban <name>` |
+| `CommandSpec.subcommand(name, parent, feature, permission, usage, description, executor)` | 子命令，`parent="lban"` 即 `/lban <name>` |
 | `CommandSpec(name, feature, permission, usage, description, aliases, executor, tabCompleter[, parent])` | 要别名或独立补全器时用完整构造 |
 | `isComplete()` | `name`/`feature`/`permission`/`usage` 都非空才算完整 |
 
@@ -413,10 +413,26 @@ cp target/*.jar 服务端/plugins/   # 丢进 plugins，与 Lengbanlist-*.jar �
 
 | 方法 | 说明 |
 | --- | --- |
-| `Messages.current()` | 当前人设模型（取不到返回 `null`，要兜底） |
-| `Messages.currentName()` | 模型名 |
+| `Messages.getCurrentModel()` | 当前人设模型（取不到返回 `null`，要兜底） |
+| `Messages.getCurrentModelName()` | 模型名 |
 | `Messages.hasModel()` | 当前是否有可用模型 |
-| `Messages.currentNameOr(fallback)` | 模型名为空时返回兜底值 |
+| `Messages.getCurrentModelNameOrDefault(fallback)` | 模型名为空时返回兜底值 |
+| `Messages.getMessagePrefix()` | 核心聊天前缀 |
+
+`current()`、`currentName()`、`prefix()`、`currentNameOr(fallback)` 仍可用，但已标记
+`@Deprecated`；新扩展请用上面的新名字。
+
+模型侧新增的可覆写文案（都有默认实现，老模型无需改动）：
+
+| 方法 | 用途 |
+| --- | --- |
+| `Model.getDisplayName()` | 提示首行展示名（模型文件 `display-name`）；留空时按语言回落 |
+| `Model.getBanScreenLines(...)` | 封禁提示屏逐行文案（模型文件 `messages.ban-screen`） |
+| `Model.formatUpdateNotice(...)` | 更新提示前两行（模型文件 `messages.update-notice`） |
+| `Model.getUpdateLinkText()` | 更新提示第三行链接文字（模型文件 `messages.update-link-text`） |
+
+旧名（`addBan`、`onKickSuccess`、`getConsole` 等）保留了 `@Deprecated` 转发，
+统一的新名字是 `formatXxx`，避免把它们误读成真的执行了封禁动作。
 
 事件（`org.leng.api.events`，普通 Bukkit 事件，`registerEvents` 即可）：
 
@@ -456,7 +472,7 @@ cp target/*.jar 服务端/plugins/   # 丢进 plugins，与 Lengbanlist-*.jar �
 
 - `requiredApi()` 写范围，核心在 `enable` 前校验，不满足就**拒绝启用并给出可读原因**，
   而不是等到运行时抛 `NoSuchMethodError`。
-- **契约版本与插件版本是两件事**：`requiredApi()` 比较的是 `apiVersion()`（当前 `2.3.0`），
+- **契约版本与插件版本是两件事**：`requiredApi()` 比较的是 `getApiVersion()`（当前 `2.4.0`），
   不是 `plugin.yml` 的版本号。插件从 2.x 发到 3.0，只要 `org.leng.api` 没变，按
   `[2.0,3.0)` 声明的扩展照常启用。
 - 契约版本的调整规则：只新增能力 → `2.3.0 → 2.4.0`；改签名/删方法 → `2.x → 3.0.0`；

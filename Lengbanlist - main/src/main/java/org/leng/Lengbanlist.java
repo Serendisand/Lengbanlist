@@ -14,21 +14,21 @@ import org.leng.api.BroadcastService;
 import org.leng.api.VanishService;
 import org.leng.command.CommandRegistry;
 import org.leng.command.LengbanlistCommand;
-import org.leng.extension.BuiltinExtensions;
-import org.leng.extension.CoreService;
-import org.leng.extension.DurationPolicy;
+import org.leng.extension.BuiltinFeatureCatalog;
+import org.leng.extension.LengbanlistCoreService;
+import org.leng.extension.AutoDurationPolicy;
 import org.leng.extension.ExtensionRegistry;
-import org.leng.extension.PunishmentGate;
-import org.leng.extension.lua.LuaLoader;
+import org.leng.extension.PunishmentAccessGate;
+import org.leng.extension.lua.LuaExtensionLoader;
 import org.leng.gui.GuiCommands;
-import org.leng.gui.GuiSessionManager;
+import org.leng.gui.GuiSessionStore;
 import org.leng.gui.ReportManageGui;
 import org.leng.gui.ReportSubmitGui;
-import org.leng.gui.WizardManager;
-import org.leng.integration.AutoUpdateManager;
-import org.leng.integration.GitHubUpdateChecker;
-import org.leng.integration.ExtensionCloudManager;
-import org.leng.integration.ModelCloudManager;
+import org.leng.gui.ChatWizardManager;
+import org.leng.integration.AutoUpdater;
+import org.leng.integration.GitHubReleaseClient;
+import org.leng.integration.ExtensionMarketClient;
+import org.leng.integration.ModelMarketClient;
 import org.leng.integration.ModelManager;
 import org.leng.integration.ThemeManager;
 import org.leng.integration.WebhookNotifier;
@@ -41,12 +41,13 @@ import org.leng.listener.OpJoinListener;
 import org.leng.listener.PlayerJoinListener;
 import org.leng.migration.ConfigMigrationManager;
 import org.leng.models.Model;
-import org.leng.net.DownloadService;
-import org.leng.net.DownloadSettings;
+import org.leng.network.HttpDownloader;
+import org.leng.network.DownloadOptions;
 import org.leng.service.AppealManager;
 import org.leng.service.AuditManager;
 import org.leng.service.BanManager;
-import org.leng.service.ExpiryReminderTask;
+import org.leng.service.BanStatsBroadcaster;
+import org.leng.service.ExpiryReminderJob;
 import org.leng.service.FreezeManager;
 import org.leng.service.IpAssociationManager;
 import org.leng.service.MuteManager;
@@ -56,11 +57,11 @@ import org.leng.service.WarnManager;
 import org.leng.storage.DatabaseManager;
 import org.leng.storage.PlayerIdentityResolver;
 import org.leng.storage.StorageMigrationManager;
-import org.leng.util.ConsoleText;
-import org.leng.util.ErrorLog;
-import org.leng.util.Metrics;
-import org.leng.util.SchedulerUtils;
-import org.leng.util.Utils;
+import org.leng.util.ConsoleMessages;
+import org.leng.util.ErrorReporter;
+import org.leng.util.BStatsMetrics;
+import org.leng.util.MessageUtils;
+import org.leng.util.ServerScheduler;
 import org.leng.web.WebServer;
 
 import java.io.File;
@@ -68,7 +69,7 @@ import java.io.IOException;
 import java.util.Locale;
 
 public class Lengbanlist extends JavaPlugin {
-    private static Lengbanlist instance;
+    private static volatile Lengbanlist instance;
     public BanManager banManager;
     public MuteManager muteManager;
     public volatile SyncManager syncManager;
@@ -77,21 +78,25 @@ public class Lengbanlist extends JavaPlugin {
     public volatile ReportManager reportManager;
     public volatile IpAssociationManager ipAssociationManager;
     public WebServer webServer;
-    private SchedulerUtils.SchedulerTask historyCleanupTask;
-    private SchedulerUtils.SchedulerTask expiryReminderTask;
-    private GuiSessionManager guiSessionManager;
+    private ServerScheduler.SchedulerTask broadcastTask;
+    private ServerScheduler.SchedulerTask historyCleanupTask;
+    private ServerScheduler.SchedulerTask expiryReminderTask;
+    private GuiSessionStore guiSessionStore;
     private GuiCommands.Gui guiCommand;
     private ReportSubmitGui reportSubmitGui;
     private ReportManageGui reportManageGui;
-    private volatile ModelCloudManager modelCloudManager;
-    private volatile ExtensionCloudManager extensionCloudManager;
+    private volatile ModelMarketClient modelMarketClient;
+    private volatile ExtensionMarketClient extensionMarketClient;
     private GuiCommands.Alts altsCommand;
     private CommandRegistry commandRegistry;
     private ExtensionRegistry extensionRegistry;
-    private CoreService coreService;
-    private PunishmentGate punishmentGate;
-    private DurationPolicy durationPolicy;
-    private LuaLoader luaLoader;
+    private LengbanlistCoreService coreService;
+    private PunishmentAccessGate punishmentGate;
+    private AutoDurationPolicy durationPolicy;
+    private LuaExtensionLoader luaExtensionLoader;
+    private boolean isBroadcast;
+    private volatile FileConfiguration broadcastFC;
+    private volatile BanStatsBroadcaster broadcastManager;
     private volatile FileConfiguration chatConfig;
     private ModelChoiceListener modelChoiceListener;
     private ChatListener chatListener;
@@ -101,12 +106,12 @@ public class Lengbanlist extends JavaPlugin {
     private DatabaseManager databaseManager;
     private volatile ThemeManager themeManager;
     private volatile FreezeManager freezeManager;
-    private volatile WizardManager wizardManager;
+    private volatile ChatWizardManager chatWizardManager;
     private volatile WebhookNotifier webhookNotifier;
     private volatile AppealManager appealManager;
     private FileConfiguration eulaFC;
     private volatile FileConfiguration storageConfig;
-    private Metrics metrics;
+    private BStatsMetrics metrics;
 
     private boolean eulaAgreed = false;
     private boolean initializationFailed = false;
@@ -115,7 +120,7 @@ public class Lengbanlist extends JavaPlugin {
 public void onLoad() {
     instance = this;
 
-    SchedulerUtils.init(this);
+    ServerScheduler.init(this);
 
     File eulaFile = new File(getDataFolder(), "eula.yml");
     if (!eulaFile.exists()) {
@@ -144,9 +149,9 @@ public void onLoad() {
         try {
             getConfig().save(configFile);
         } catch (IOException e) {
-            getLogger().warning(consoleText("model-detect-save-failed", "error", e.getMessage()));
+            getLogger().warning(getConsoleMessage("model-detect-save-failed", "error", e.getMessage()));
         }
-        getLogger().info(consoleText("model-detected", "language", language, "model", detectedModel));
+        getLogger().info(getConsoleMessage("model-detected", "language", language, "model", detectedModel));
     }
 
     new ConfigMigrationManager(this).migrateRootConfig();
@@ -159,16 +164,16 @@ public void onLoad() {
         new StorageMigrationManager(this, databaseManager).migrateYamlIfNeeded();
         muteManager = new MuteManager(this);
     } catch (Exception e) {
-        ErrorLog.record(this, "数据库初始化失败，插件将停止启用", e);
+        ErrorReporter.record(this, "数据库初始化失败，插件将停止启用", e);
         initializationFailed = true;
         return;
     }
 
     banManager = new BanManager(this);
     warnManager = new WarnManager(this);
-    punishmentGate = new PunishmentGate(this);
-    durationPolicy = new DurationPolicy(this);
-    guiSessionManager = new GuiSessionManager();
+    punishmentGate = new PunishmentAccessGate(this);
+    durationPolicy = new AutoDurationPolicy(this);
+    guiSessionStore = new GuiSessionStore();
     guiCommand = new GuiCommands.Gui(this);
     reportSubmitGui = new ReportSubmitGui(this);
     reportManageGui = new ReportManageGui(this);
@@ -181,13 +186,13 @@ public void onLoad() {
     File baseModelFile = new File(modelsDir, "_base.yml");
     if (!baseModelFile.exists()) {
         saveResource("models/_base.yml", false);
-        getLogger().info(consoleText("preset-base"));
+        getLogger().info(getConsoleMessage("preset-base"));
     }
     for (String builtin : new String[]{"default", "english"}) {
         File target = new File(modelsDir, builtin + ".yml");
         if (!target.exists()) {
             saveResource("models/" + builtin + ".yml", false);
-            getLogger().info(consoleText("preset-builtin", "name", builtin));
+            getLogger().info(getConsoleMessage("preset-builtin", "name", builtin));
         }
     }
 
@@ -199,15 +204,35 @@ public void onLoad() {
     }
     chatConfig = YamlConfiguration.loadConfiguration(chatConfigFile);
 
+    loadBroadcastConfig();
+}
+
+/**
+ * 加载 broadcast.yml。
+ *
+ * <p>广播是核心自带功能，老版本把开关放在 config.yml 的
+ * {@code opensendtime}/{@code sendtime}，迁移交给 {@link ConfigMigrationManager}。
+ */
+private void loadBroadcastConfig() {
+    File broadcastFile = new File(getDataFolder(), "broadcast.yml");
+    boolean freshFile = !broadcastFile.exists();
+    if (freshFile) {
+        broadcastFile.getParentFile().mkdirs();
+        saveResource("broadcast.yml", false);
+    }
+    broadcastFC = YamlConfiguration.loadConfiguration(broadcastFile);
+    new ConfigMigrationManager(this).migrateBroadcastConfig(broadcastFile, freshFile);
+    isBroadcast = broadcastFC.getBoolean("opensendtime", true);
 }
 
 private void loadStorageConfig() {
     File storageFile = new File(getDataFolder(), "storage.yml");
-    if (!storageFile.exists()) {
+    boolean freshFile = !storageFile.exists();
+    if (freshFile) {
         saveResource("storage.yml", false);
     }
     storageConfig = YamlConfiguration.loadConfiguration(storageFile);
-    new ConfigMigrationManager(this).migrateStorageConfig(storageFile);
+    new ConfigMigrationManager(this).migrateStorageConfig(storageFile, freshFile);
 }
 
 public FileConfiguration getStorageConfig() {
@@ -233,7 +258,7 @@ public int historyRetentionDays() {
 public void onEnable() {
     if (initializationFailed) {
         getLogger().severe("==================================================");
-        getLogger().severe(consoleText("db-init-failed"));
+        getLogger().severe(getConsoleMessage("db-init-failed"));
         getLogger().severe("==================================================");
         Bukkit.getPluginManager().disablePlugin(Lengbanlist.this);
         return;
@@ -241,27 +266,27 @@ public void onEnable() {
 
     if (!eulaAgreed) {
         getLogger().severe("==================================================");
-        getLogger().severe(consoleText("eula-required"));
-        getLogger().severe(consoleText("eula-hint"));
+        getLogger().severe(getConsoleMessage("eula-required"));
+        getLogger().severe(getConsoleMessage("eula-hint"));
         getLogger().severe("==================================================");
         Bukkit.getPluginManager().disablePlugin(Lengbanlist.this);
         return;
     }
 
     consoleMessage("loading");
-    SchedulerUtils.runAsync(this, () -> {
-        String fetchedHitokoto = getHitokoto();
+    ServerScheduler.runAsync(this, () -> {
+        String fetchedHitokoto = fetchRandomQuote();
         if (!Lengbanlist.this.isEnabled()) {
             return;
         }
-        SchedulerUtils.runTask(this, () -> {
+        ServerScheduler.runTask(this, () -> {
             if (!Lengbanlist.this.isEnabled()) {
                 return;
             }
             hitokoto = fetchedHitokoto;
             // 只输出模型文案，不再前置模型名：模型自己的措辞（如"堂主悄悄告诉你"）
             // 已经带了口吻，再挂一个 "Hutao" 是重复；而且这是全插件唯一一条
-            // 在 prefix() 之后又拼模型名的控制台消息，与 consoleMessage() 的约定不一致。
+            // 在 getMessagePrefix() 之后又拼模型名的控制台消息，与 consoleMessage() 的约定不一致。
             consoleMessage("tip", "tip", hitokoto);
         });
     });
@@ -291,9 +316,10 @@ public void onEnable() {
 
     // 扩展注册表先建好并装入内置提供者，命令表随后从它派生。
     extensionRegistry = new ExtensionRegistry(this);
-    BuiltinExtensions.registerAll(this, extensionRegistry);
-    BuiltinExtensions.registerFeatures(this, extensionRegistry);
-    coreService = new CoreService(this, extensionRegistry);
+    BuiltinFeatureCatalog.registerCommandProviders(this, extensionRegistry);
+    BuiltinFeatureCatalog.registerBuiltinServiceHooks(this, extensionRegistry);
+    BuiltinFeatureCatalog.registerFeatureOnlyProviders(this, extensionRegistry);
+    coreService = new LengbanlistCoreService(this, extensionRegistry);
     getServer().getServicesManager().register(org.leng.api.LengbanlistCore.class, coreService,
             this, org.bukkit.plugin.ServicePriority.Normal);
 
@@ -303,22 +329,26 @@ public void onEnable() {
     extensionRegistry.setOnChanged(this::refreshFeatureCommands);
     refreshFeatureCommands();
 
-    luaLoader = new LuaLoader(this, extensionRegistry);
-    luaLoader.loadAll();
+    luaExtensionLoader = new LuaExtensionLoader(this, extensionRegistry);
+    luaExtensionLoader.loadAll();
 
-    getServer().getConsoleSender().sendMessage(consoleText("ready",
+    if (isBroadcast && isFeatureAvailable("broadcast")) {
+        startBroadcastTask();
+    }
+
+    getServer().getConsoleSender().sendMessage(getConsoleMessage("ready",
             "version", getPluginVersion(),
             "model", ModelManager.getInstance().getCurrentModelName(),
             "server", Bukkit.getServer().getVersion()));
 
-    metrics = new Metrics(this);
+    metrics = new BStatsMetrics(this);
     metrics.addModelUsageChart();
 
     if (getConfig().getBoolean("features.auto-update", false)) {
-        getLogger().info(consoleText("auto-update"));
-        SchedulerUtils.runAsyncDelayed(this, this::checkUpdate, 5000);
+        getLogger().info(getConsoleMessage("auto-update"));
+        ServerScheduler.runAsyncDelayed(this, this::checkUpdate, 5000);
     } else if (isUpdateCheckEnabled()) {
-        SchedulerUtils.runAsync(this, GitHubUpdateChecker::checkUpdate);
+        ServerScheduler.runAsync(this, GitHubReleaseClient::checkUpdate);
     }
 
     if (getConfig().getBoolean("web.enabled", false)) {
@@ -329,24 +359,24 @@ public void onEnable() {
 
     if (getServer().getPluginManager().getPlugin("PlaceholderAPI") != null) {
         new org.leng.integration.PlaceholderAPIHook(Lengbanlist.this).register();
-        getServer().getConsoleSender().sendMessage(prefix() + consoleText("placeholder-hook"));
+        getServer().getConsoleSender().sendMessage(getMessagePrefix() + getConsoleMessage("placeholder-hook"));
     }
 
     startHistoryCleanupTask();
     startIdentityBackfillTask();
 
-    if (isFeatureActive("sync")) {
+    if (isFeatureAvailable("sync")) {
         getSyncManager().startAutoSync();
     }
 
-    if (isFeatureEnabled("expiry-reminder")) {
+    if (isFeatureAvailable("expiry-reminder")) {
         long periodTicks = Math.max(20L, getConfig().getInt("expiry-reminder.interval", 60) * 20L);
-        expiryReminderTask = SchedulerUtils.runTaskTimerAsynchronously(this, new ExpiryReminderTask(this), 200L, periodTicks);
+        expiryReminderTask = ServerScheduler.runTaskTimerAsynchronously(this, new ExpiryReminderJob(this), 200L, periodTicks);
     }
 }
 
 public void refreshFeatureCommands() {
-    commandRegistry.refresh();
+    commandRegistry.refreshCommands();
     getLogger().fine("功能命令刷新完成(features.* 变更已生效)。");
 }
 
@@ -379,23 +409,39 @@ public void invalidateListenerConfigCaches() {
 }
 
 public void restartScheduledTasks() {
+    isBroadcast = broadcastFC != null
+            ? broadcastFC.getBoolean("opensendtime", true)
+            : getConfig().getBoolean("opensendtime", true);
+    if (broadcastTask != null) {
+        broadcastTask.cancel();
+        broadcastTask = null;
+    }
+    if (isBroadcast && isFeatureAvailable("broadcast")) {
+        startBroadcastTask();
+    }
+
     if (expiryReminderTask != null) {
         expiryReminderTask.cancel();
         expiryReminderTask = null;
     }
-    if (isFeatureEnabled("expiry-reminder")) {
+    if (isFeatureAvailable("expiry-reminder")) {
         long periodTicks = Math.max(20L, getConfig().getInt("expiry-reminder.interval", 60) * 20L);
-        expiryReminderTask = SchedulerUtils.runTaskTimerAsynchronously(this, new ExpiryReminderTask(this), 200L, periodTicks);
+        expiryReminderTask = ServerScheduler.runTaskTimerAsynchronously(this, new ExpiryReminderJob(this), 200L, periodTicks);
     }
 
 }
 
 @Override
 public void onDisable() {
-    getServer().getConsoleSender().sendMessage(prefix() + consoleText("shutdown"));
+    getServer().getConsoleSender().sendMessage(getMessagePrefix() + getConsoleMessage("shutdown"));
 
     if (historyCleanupTask != null) historyCleanupTask.cancel();
     if (expiryReminderTask != null) expiryReminderTask.cancel();
+    if (broadcastTask != null) {
+        broadcastTask.cancel();
+        broadcastTask = null;
+    }
+    saveBroadcastConfig();
     if (webhookNotifier != null) webhookNotifier.stop();
     // 先摘服务，避免其他插件拿着失效的门面继续调用
     getServer().getServicesManager().unregisterAll(this);
@@ -411,6 +457,7 @@ public void onDisable() {
         syncManager.stopAutoSync();
     }
     if (webServer != null) webServer.stop();
+    closeIntegrationClients();
 
     try {
         if (metrics != null) {
@@ -420,11 +467,11 @@ public void onDisable() {
         getLogger().warning("关闭 bStats 统计时出错: " + e.getMessage());
     }
 
-    if (eulaAgreed) {
+    if (databaseManager != null) {
         shutdownStorage();
     }
 
-    getServer().getConsoleSender().sendMessage(prefix() + consoleText("farewell"));
+    getServer().getConsoleSender().sendMessage(getMessagePrefix() + getConsoleMessage("farewell"));
 }
 
 void shutdownStorage() {
@@ -437,11 +484,43 @@ void shutdownStorage() {
     }
 }
 
+    private int configuredBroadcastIntervalMinutes() {
+        return broadcastFC != null ? broadcastFC.getInt("sendtime", 5) : 5;
+    }
+
+    private void startBroadcastTask() {
+        if (broadcastTask != null) {
+            broadcastTask.cancel();
+            broadcastTask = null;
+        }
+        // 间隔最小 1 分钟：0 或负数会让 runTaskTimer 以极大频率刷屏
+        long interval = Math.max(configuredBroadcastIntervalMinutes(), 1) * 1200L;
+        broadcastTask = ServerScheduler.runTaskTimer(this, getBroadcastManager(), 200L, interval);
+    }
+
+    /** 释放各集成模块按需创建的 HTTP 客户端，避免停服/重载后留下线程。 */
+    private void closeIntegrationClients() {
+        closeQuietly(modelMarketClient, "模型市场");
+        closeQuietly(extensionMarketClient, "扩展市场");
+        closeQuietly(ipAssociationManager, "IP 关联");
+    }
+
+    private void closeQuietly(AutoCloseable closeable, String name) {
+        if (closeable == null) {
+            return;
+        }
+        try {
+            closeable.close();
+        } catch (Exception e) {
+            getLogger().warning("关闭" + name + "网络客户端时出错: " + e.getMessage());
+        }
+    }
+
     private void startIdentityBackfillTask() {
         if (storageConfig != null && !storageConfig.getBoolean("database.identity-backfill", true)) {
             return;
         }
-        SchedulerUtils.runAsyncDelayed(this, () -> {
+        ServerScheduler.runAsyncDelayed(this, () -> {
             long start = System.currentTimeMillis();
             try {
                 int filled = databaseManager.backfillIdentityUuids(200);
@@ -456,7 +535,7 @@ void shutdownStorage() {
     }
 
     private void startHistoryCleanupTask() {
-        historyCleanupTask = SchedulerUtils.runTaskTimerAsynchronously(this, () -> {
+        historyCleanupTask = ServerScheduler.runTaskTimerAsynchronously(this, () -> {
             try {
                 databaseManager.deactivateExpiredBans();
                 boolean removed = databaseManager.cleanupOldData(historyRetentionDays());
@@ -471,27 +550,28 @@ void shutdownStorage() {
         }, 6000L, 72000L);
     }
 
-    public String prefix() {
+    public String getMessagePrefix() {
 
-        return getConfig().getString("prefix", "§b[Lengbanlist]§r ");
+        String configured = getConfig().getString("prefix", "§b[Lengbanlist]§r ");
+        return configured == null ? "" : configured;
     }
 
     /**
      * 取一条模型化的控制台文案。迁移器等内部组件也需要复用同一套文案。
      */
-    public String consoleText(String key, String... placeholders) {
+    public String getConsoleMessage(String key, String... placeholders) {
         Model model = ModelManager.getCurrentModel();
         String template = model == null ? "" : model.getConsole(key);
         if (template == null || template.isEmpty()) {
-            return ConsoleText.builtIn(key, placeholders);
+            return ConsoleMessages.builtIn(key, placeholders);
         }
-        return ConsoleText.fill(template, placeholders);
+        return ConsoleMessages.fill(template, placeholders);
     }
 
     private void consoleMessage(String key, String... placeholders) {
-        String text = consoleText(key, placeholders);
+        String text = getConsoleMessage(key, placeholders);
         if (!text.isEmpty()) {
-            getServer().getConsoleSender().sendMessage(prefix() + text);
+            getServer().getConsoleSender().sendMessage(getMessagePrefix() + text);
         }
     }
 
@@ -502,9 +582,9 @@ void shutdownStorage() {
     /**
      * 扩展注册表。门控与命令表都以它为准。
      *
-     * <p>{@link #isFeatureEnabled(String)} 只回答"配置里的开关是不是 true"，
+     * <p>{@link #isFeatureSwitchOn(String)} 只回答"配置里的开关是不是 true"，
      * 不回答"这个功能现在能不能用"——后者必须问
-     * {@code getExtensionRegistry().isFeatureActive(feature)}，
+     * {@code getExtensionRegistry().isFeatureAvailable(feature)}，
      * 否则未安装的扩展会被当成已启用。
      */
     public ExtensionRegistry getExtensionRegistry() {
@@ -519,7 +599,7 @@ void shutdownStorage() {
      */
     public VanishService getVanishService() {
         ExtensionRegistry registry = extensionRegistry;
-        return registry == null ? null : registry.hook("vanish", VanishService.class);
+        return registry == null ? null : registry.getHook("vanish", VanishService.class);
     }
 
     public boolean isVanished(Player player) {
@@ -527,28 +607,65 @@ void shutdownStorage() {
         return service != null && service.isVanished(player);
     }
 
-    public int vanishedCount() {
+    public int getVanishedPlayerCount() {
         VanishService service = getVanishService();
         return service == null ? 0 : service.count();
     }
 
     /** 观察者能不能看见隐身玩家；没有隐身扩展时人人可见。 */
-    public boolean canSeeVanished(Player viewer) {
+    public boolean canSeeVanishedPlayers(Player viewer) {
         VanishService service = getVanishService();
         return service == null || service.canSee(viewer);
     }
 
-    /** 广播扩展提供的服务；扩展没装时返回 {@code null}。 */
+    /** 广播服务。广播已回归核心，因此正常情况下不会为 {@code null}。 */
     public BroadcastService getBroadcastService() {
         ExtensionRegistry registry = extensionRegistry;
-        return registry == null ? null : registry.hook("broadcast", BroadcastService.class);
+        return registry == null ? null : registry.getHook("broadcast", BroadcastService.class);
+    }
+
+    public BanStatsBroadcaster getBroadcastManager() {
+        if (broadcastManager == null) {
+            synchronized (this) {
+                if (broadcastManager == null) {
+                    broadcastManager = new BanStatsBroadcaster(this);
+                }
+            }
+        }
+        return broadcastManager;
+    }
+
+    public FileConfiguration getBroadcastConfig() {
+        return broadcastFC;
+    }
+
+    /** 重建而不是原地 load，避免定时任务读到半加载的配置。 */
+    public void reloadBroadcastConfig(File broadcastFile)
+            throws IOException, InvalidConfigurationException {
+        FileConfiguration loaded = new YamlConfiguration();
+        loaded.load(broadcastFile);
+        broadcastFC = loaded;
+        new ConfigMigrationManager(this).migrateBroadcastConfig(broadcastFile);
+        isBroadcast = loaded.getBoolean("opensendtime", true);
+    }
+
+    public void saveBroadcastConfig() {
+        FileConfiguration config = broadcastFC;
+        if (config == null) {
+            return;
+        }
+        try {
+            config.save(new File(getDataFolder(), "broadcast.yml"));
+        } catch (IOException e) {
+            ErrorReporter.record(this, "保存 broadcast.yml 失败", e);
+        }
     }
 
     /**
      * 处罚放行闸门。命令与 Web 面板都必须经它判断"能不能罚"，
      * 不要直接调用权重实现——闸门才负责"策略缺席时一律放行"的兜底。
      */
-    public PunishmentGate getPunishmentGate() {
+    public PunishmentAccessGate getPunishmentGate() {
         return punishmentGate;
     }
 
@@ -556,7 +673,7 @@ void shutdownStorage() {
      * 自动时长闸门。使用 auto 时长的命令必须经它取时长，
      * 不要直接调用升级实现——闸门才负责"策略缺席时按警告数兜底"。
      */
-    public DurationPolicy getDurationPolicy() {
+    public AutoDurationPolicy getDurationPolicy() {
         return durationPolicy;
     }
 
@@ -564,22 +681,32 @@ void shutdownStorage() {
      * 统一门控：功能是否生效 = 归属扩展已安装 <b>且</b> {@code features.<key>} 为 true。
      *
      * <p>所有判断"这个功能现在能不能用"的地方都必须走这里，而不是
-     * {@link #isFeatureEnabled(String)}——后者只回答"配置里的开关是不是 true"，
+     * {@link #isFeatureSwitchOn(String)}——后者只回答"配置里的开关是不是 true"，
      * 对未安装的扩展会给出误导性的 true。注册表尚未建立时（onLoad 阶段）
      * 自动退回只看开关。
      */
-    public boolean isFeatureActive(String feature) {
+    public boolean isFeatureAvailable(String feature) {
         ExtensionRegistry registry = extensionRegistry;
-        return registry == null ? isFeatureEnabled(feature) : registry.isFeatureActive(feature);
+        return registry == null ? isFeatureSwitchOn(feature) : registry.isFeatureAvailable(feature);
     }
 
-    public boolean isFeatureEnabled(String feature) {
+    public boolean isFeatureSwitchOn(String feature) {
         return getConfig().getBoolean("features." + feature, true);
     }
 
     /** Lua 扩展加载器。装载在此处发生，重载与列表也走它——别绕过去直接动 extensions/ 目录。 */
-    public LuaLoader getLuaLoader() {
-        return luaLoader;
+    public LuaExtensionLoader getLuaExtensionLoader() {
+        return luaExtensionLoader;
+    }
+
+    /** 封禁提示屏开关（config.yml 的 ban-screen）。 */
+    public boolean isBanScreenEnabled() {
+        return getConfig().getBoolean("ban-screen", true);
+    }
+
+    /** OP 进服更新提示开关（config.yml 的 update-check.notify）。 */
+    public boolean isUpdateNoticeEnabled() {
+        return getConfig().getBoolean("update-check.notify", true);
     }
 
     public boolean isUpdateCheckEnabled() {
@@ -591,8 +718,42 @@ void shutdownStorage() {
         return commandRegistry;
     }
 
-    public void sendFeatureDisabled(CommandSender sender) {
-        Utils.sendMessage(sender, prefix() + "§c该功能已被管理员禁用。");
+    public void sendFeatureDisabledMessage(CommandSender sender) {
+        MessageUtils.sendMessage(sender, getMessagePrefix() + "§c该功能已被管理员禁用。");
+    }
+
+    public boolean isAutoBroadcastEnabled() {
+        return isBroadcast;
+    }
+
+    /**
+     * 开关自动广播。
+     *
+     * <p>只写 broadcast.yml 的 {@code opensendtime}；{@code features.broadcast}
+     * 是更上层的总开关，由管理员改配置，不在命令里动。
+     */
+    public void setAutoBroadcastEnabled(boolean enabled) {
+        this.isBroadcast = enabled;
+        FileConfiguration config = broadcastFC;
+        if (config != null) {
+            config.set("opensendtime", enabled);
+            saveBroadcastConfig();
+        } else {
+            getConfig().set("opensendtime", enabled);
+            saveConfig();
+        }
+        if (broadcastTask != null) {
+            broadcastTask.cancel();
+            broadcastTask = null;
+        }
+        if (enabled && isFeatureAvailable("broadcast")) {
+            startBroadcastTask();
+        }
+    }
+
+    public String toggleAutoBroadcast() {
+        setAutoBroadcastEnabled(!isAutoBroadcastEnabled());
+        return isAutoBroadcastEnabled() ? "§a已开启" : "§c已关闭";
     }
 
     public ModelManager getModelManager() {
@@ -626,8 +787,8 @@ void shutdownStorage() {
         return warnManager;
     }
 
-    public GuiSessionManager getGuiSessionManager() {
-        return guiSessionManager;
+    public GuiSessionStore getGuiSessionStore() {
+        return guiSessionStore;
     }
 
     public ReportSubmitGui getReportSubmitGui() {
@@ -638,27 +799,27 @@ void shutdownStorage() {
         return reportManageGui;
     }
 
-    public ModelCloudManager getModelCloudManager() {
-        if (modelCloudManager == null) {
+    public ModelMarketClient getModelMarketClient() {
+        if (modelMarketClient == null) {
             synchronized (this) {
-                if (modelCloudManager == null) {
-                    modelCloudManager = new ModelCloudManager(this);
+                if (modelMarketClient == null) {
+                    modelMarketClient = new ModelMarketClient(this);
                 }
             }
         }
-        return modelCloudManager;
+        return modelMarketClient;
     }
 
     /** 云端扩展市场。首次使用时才建，避免没人用还占一个下载客户端。 */
-    public ExtensionCloudManager getExtensionCloudManager() {
-        if (extensionCloudManager == null) {
+    public ExtensionMarketClient getExtensionMarketClient() {
+        if (extensionMarketClient == null) {
             synchronized (this) {
-                if (extensionCloudManager == null) {
-                    extensionCloudManager = new ExtensionCloudManager(this);
+                if (extensionMarketClient == null) {
+                    extensionMarketClient = new ExtensionMarketClient(this);
                 }
             }
         }
-        return extensionCloudManager;
+        return extensionMarketClient;
     }
 
     public GuiCommands.Alts getAltsCommand() {
@@ -758,15 +919,15 @@ void shutdownStorage() {
         return freezeManager;
     }
 
-    public WizardManager getWizardManager() {
-        if (wizardManager == null) {
+    public ChatWizardManager getChatWizardManager() {
+        if (chatWizardManager == null) {
             synchronized (this) {
-                if (wizardManager == null) {
-                    wizardManager = new WizardManager(this);
+                if (chatWizardManager == null) {
+                    chatWizardManager = new ChatWizardManager(this);
                 }
             }
         }
-        return wizardManager;
+        return chatWizardManager;
     }
 
     public FileConfiguration getChatConfig() {
@@ -780,9 +941,9 @@ void shutdownStorage() {
         chatConfig = loaded;
     }
 
-    public String getHitokoto() {
-        try (DownloadService downloads = new DownloadService(
-                new DownloadSettings(3000, 3000, "Mozilla/5.0", true))) {
+    public String fetchRandomQuote() {
+        try (HttpDownloader downloads = new HttpDownloader(
+                new DownloadOptions(3000, 3000, "Mozilla/5.0", true))) {
             String jsonResponse = downloads.get("https://v1.hitokoto.cn/", "*/*");
             JsonObject json = JsonParser.parseString(jsonResponse).getAsJsonObject();
             String text = json.has("hitokoto") ? json.get("hitokoto").getAsString() : "";
@@ -791,16 +952,19 @@ void shutdownStorage() {
                 return "我不说了，嘿嘿~";
             }
             return from.isEmpty() ? text : text + " —— " + from;
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return "我不说了，嘿嘿~";
         } catch (Exception e) {
             return "我不说了，嘿嘿~";
         }
     }
 
     public void checkUpdate() {
-        new AutoUpdateManager(this).checkAndAutoUpdate();
+        new AutoUpdater(this).checkAndAutoUpdate();
     }
 
-    public boolean isFolia() {
-        return SchedulerUtils.isFolia();
+    public boolean isFoliaServer() {
+        return ServerScheduler.isFolia();
     }
 }

@@ -7,6 +7,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
@@ -48,6 +49,8 @@ final class WarnCache {
 
     private volatile long ttlMillis;
     private volatile boolean degraded;
+    /** 按玩家记录降级状态：别的玩家查询成功不能证明这个玩家的空结果是真的。 */
+    private final Set<String> degradedKeys = java.util.concurrent.ConcurrentHashMap.newKeySet();
 
     WarnCache(Loader loader, long ttlMillis, Logger logger) {
         this.loader = loader;
@@ -86,6 +89,16 @@ final class WarnCache {
         }
     }
 
+    /** 是否正处于"数据库读取失败、暂用旧结果"的降级状态。 */
+    boolean isDegraded() {
+        return degraded;
+    }
+
+    /** 指定玩家最近一次读取是否失败。 */
+    boolean isDegraded(String player) {
+        return player != null && degradedKeys.contains(normalize(player));
+    }
+
     private void markStale(String key) {
         synchronized (entries) {
             Entry entry = entries.get(key);
@@ -118,6 +131,7 @@ final class WarnCache {
             synchronized (entries) {
                 entries.put(key, fresh);
             }
+            degradedKeys.remove(key);
             if (degraded) {
                 degraded = false;
                 logger.info("警告缓存已恢复刷新，重新以数据库结果为准。");
@@ -131,6 +145,10 @@ final class WarnCache {
             synchronized (entries) {
                 entries.putIfAbsent(key, fallback);
             }
+            if (degradedKeys.size() > 4096) {
+                degradedKeys.clear();
+            }
+            degradedKeys.add(key);
             if (!degraded) {
                 degraded = true;
                 logger.log(Level.WARNING, "警告查询失败，暂用上一次结果继续判定，"

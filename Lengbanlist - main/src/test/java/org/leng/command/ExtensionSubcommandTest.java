@@ -88,7 +88,7 @@ class ExtensionSubcommandTest {
     }
 
     private void givenVanishActive() {
-        lenient().when(plugin.isFeatureEnabled("vanish")).thenReturn(true);
+        lenient().when(plugin.isFeatureSwitchOn("vanish")).thenReturn(true);
     }
 
     @Test
@@ -99,8 +99,8 @@ class ExtensionSubcommandTest {
         registry.refreshSubcommands();
 
         assertTrue(registry.subcommandNames().contains("vanish"), "生效的子命令应被收录");
-        assertTrue(registry.specs().stream().anyMatch(s -> "vanish".equals(s.name()) && s.isSubcommand()),
-                "必须带 parent 标记，refresh() 才会跳过它、不去占用顶层命令名");
+        assertTrue(registry.getCommandSpecs().stream().anyMatch(s -> "vanish".equals(s.name()) && s.isSubcommand()),
+                "必须带 parent 标记，refreshCommands() 才会跳过它、不去占用顶层命令名");
     }
 
     @Test
@@ -140,7 +140,7 @@ class ExtensionSubcommandTest {
     @Test
     void disabledFeatureIsNotClaimed() throws Exception {
         installSubcommand("vanish", "vanish", (s, c, l, a) -> true);
-        lenient().when(plugin.isFeatureEnabled("vanish")).thenReturn(false);
+        lenient().when(plugin.isFeatureSwitchOn("vanish")).thenReturn(false);
 
         registry.refreshSubcommands();
 

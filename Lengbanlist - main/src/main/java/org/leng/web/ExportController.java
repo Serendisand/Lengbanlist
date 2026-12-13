@@ -6,7 +6,7 @@ import org.leng.Lengbanlist;
 import org.leng.object.BanEntry;
 import org.leng.object.BanIpEntry;
 import org.leng.object.MuteEntry;
-import org.leng.util.TimeUtils;
+import org.leng.util.TimeFormats;
 
 import java.io.IOException;
 import java.io.OutputStream;
@@ -15,7 +15,7 @@ import java.util.List;
 
 public class ExportController extends WebController {
 
-    public ExportController(Lengbanlist plugin, AuthManager authManager) {
+    public ExportController(Lengbanlist plugin, WebAuthManager authManager) {
         super(plugin, authManager);
     }
 
@@ -41,13 +41,14 @@ public class ExportController extends WebController {
             StringBuilder sb = new StringBuilder(64 + bans.size() * 64);
             sb.append("target,staff,end_time,reason,active,remaining\n");
             for (BanEntry b : bans) {
-                long remaining = b.time() - System.currentTimeMillis();
                 sb.append(csv(b.target())).append(',')
                         .append(csv(b.staff())).append(',')
                         .append(b.time()).append(',')
                         .append(csv(b.reason())).append(',')
                         .append(b.isActive()).append(',')
-                        .append(csv(TimeUtils.formatDuration(remaining))).append('\n');
+                        // 不能先做减法再格式化：永久封禁的 end_time 是 Long.MAX_VALUE，
+                        // 减完会变成一个正常数字，导出成“两亿多年”而不是“永久”。
+                        .append(csv(TimeFormats.formatRemainingTime(b.time()))).append('\n');
             }
             writeCsv(exchange, "bans.csv", sb.toString());
         } catch (Exception e) {
@@ -62,13 +63,12 @@ public class ExportController extends WebController {
             StringBuilder sb = new StringBuilder(64 + bans.size() * 64);
             sb.append("ip,staff,end_time,reason,active,remaining\n");
             for (BanIpEntry b : bans) {
-                long remaining = b.time() - System.currentTimeMillis();
                 sb.append(csv(b.ip())).append(',')
                         .append(csv(b.staff())).append(',')
                         .append(b.time()).append(',')
                         .append(csv(b.reason())).append(',')
                         .append(b.isActive()).append(',')
-                        .append(csv(TimeUtils.formatDuration(remaining))).append('\n');
+                        .append(csv(TimeFormats.formatRemainingTime(b.time()))).append('\n');
             }
             writeCsv(exchange, "ipbans.csv", sb.toString());
         } catch (Exception e) {
@@ -83,13 +83,12 @@ public class ExportController extends WebController {
             StringBuilder sb = new StringBuilder(64 + mutes.size() * 64);
             sb.append("target,staff,end_time,reason,active,remaining\n");
             for (MuteEntry m : mutes) {
-                long remaining = m.time() - System.currentTimeMillis();
                 sb.append(csv(m.target())).append(',')
                         .append(csv(m.staff())).append(',')
                         .append(m.time()).append(',')
                         .append(csv(m.reason())).append(',')
                         .append(m.time() > System.currentTimeMillis()).append(',')
-                        .append(csv(TimeUtils.formatDuration(remaining))).append('\n');
+                        .append(csv(TimeFormats.formatRemainingTime(m.time()))).append('\n');
             }
             writeCsv(exchange, "mutes.csv", sb.toString());
         } catch (Exception e) {

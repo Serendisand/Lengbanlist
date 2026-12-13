@@ -27,7 +27,8 @@ features:                           # 每个功能都能单独关掉
   ban: true                         # 封禁
   freeze: true                      # 冻结玩家（/lban freeze）
   # ……其余见 config.yml 内注释
-  # 已外置的功能（vanish / broadcast 等）不在这里：开关在各自扩展的 config.yml 里
+  # 已外置的功能（vanish 等）不在这里：开关在各自扩展的 config.yml 里
+  # 广播已回归核心，开关就是上面的 features.broadcast
 
 freeze:
   block-commands: true              # 冻结期间禁止使用命令（防 /spawn /home 逃脱）
@@ -65,16 +66,63 @@ warn-escalation:
 - 举报管理界面的“处罚举报人”可以暂时禁用其举报功能（1h/1d/7d/30d）或直接封禁；禁用记录存数据库，重启不丢。
 - 举报提交冷却仍是 `report-cooldown-seconds`；另有 `report-rate-limit`（窗口内最多几条）防止刷举报。
 
+## 封禁提示与更新提示
+
+两者都**没有独立配置文件**，文案由模型文件提供，开关在 `config.yml`：
+
+```yaml
+ban-screen: true          # 被处罚玩家看到的踢出提示
+update-check:
+  notify: true            # OP 进服时弹出三行更新提示
+```
+
+模型文件里对应的键：
+
+```yaml
+display-name: "胡桃"       # 提示首行展示名；Default 模型显示“系统”
+
+messages:
+  ban-screen:              # 封禁提示逐行文案
+    - "§c{player} 已被 §e{model} §c封禁！"
+    - "§7封禁理由：§f{reason}"
+    - "§7封禁解除时间：§f{expires}"
+    - "§7此封禁由：§f{staff} §7裁定"
+    - ""
+    - "§e请好好反思自己的行为"
+
+  update-notice: |-        # 更新提示前两行
+    §a{model} §7发现新版本：§e{current} §7-> §a{latest}
+    §7{summary} §7| §a快去更新吧~
+  update-link-text: "§b【点我去下载】"   # 第三行的链接文字
+```
+
+封禁提示占位符：`{player}` `{model}` `{staff}` `{reason}` `{expires}` `{duration}` `{type}` `{appeal}`。
+更新提示占位符：`{model}` `{current}` `{latest}` `{headline}` `{summary}` `{features}` `{fixes}` `{improvements}` `{others}`。
+`{summary}` 按提交规范自动归类：新功能（feat/add/feature/新增…）、问题修复（fix/hotfix/bug/修复…）、
+优化改进（improve/refactor/perf/优化…）、其他（docs/style/chore/test 及未匹配项）。
+所有网络请求都在异步线程完成，不会卡主线程。
+
 ## broadcast.yml 主要字段
 
 ```yaml
-opensendtime: true   # 是否开启封禁人数循环广播
-sendtime: 5          # 循环广播间隔（分钟）
+opensendtime: true   # 是否开启封禁人数循环广播（/lban toggle 改这里）
+sendtime: 5          # 循环广播间隔（分钟，最小 1）
 mode: random         # random = 随机抽取一条；orderly = 按列表顺序 1,2,3,4... 循环
 
-messages:            # 广播文案列表，占位符：%s 玩家数、%i IP 数、%t 总数
-  - "..."
+messages:            # 广播文案列表
+  - "..."            # 占位符：%s 玩家ID数、%i IP数、%t 总数、%online 在线人数、
+                     #         %max 最大人数、%server 本服标识、%date 日期、%time 时间
 default-message: "..."  # messages 为空时使用
+
+# 展示样式（均为可选）
+hover-title: "§a绳§b之§c于§d法§e！"   # 悬停在主消息上的文字
+date-format: "yyyy-MM-dd"              # %date 的格式
+time-format: "HH:mm"                   # %time 的格式
+sound: ""                              # 广播音效，留空不播放
+button:
+  text: "§f【§b点§c击§d查§e看§f】"
+  hover: "§a看看封禁列表§bawa"
+  command: "/lban list"                # 留空则只发纯文本，不带按钮
 ```
 
 > 旧版本放在 `config.yml` 的 `opensendtime` / `sendtime` 会在启动时自动迁移到 `broadcast.yml`。

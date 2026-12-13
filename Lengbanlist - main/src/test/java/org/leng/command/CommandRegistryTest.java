@@ -40,8 +40,8 @@ class CommandRegistryTest {
         registry = new CommandRegistry(plugin);
     }
 
-    private List<CommandRegistry.Spec> specs() {
-        List<CommandRegistry.Spec> specs = registry.specs();
+    private List<CommandRegistry.Spec> getCommandSpecs() {
+        List<CommandRegistry.Spec> specs = registry.getCommandSpecs();
         assertFalse(specs.isEmpty(), "命令表不该是空的");
         return specs;
     }
@@ -61,7 +61,7 @@ class CommandRegistryTest {
 
     @Test
     void everySpecIsFullyDeclared() {
-        for (CommandRegistry.Spec spec : specs()) {
+        for (CommandRegistry.Spec spec : getCommandSpecs()) {
             assertFalse(spec.name().isEmpty(), "命令名不能为空");
             assertFalse(spec.feature().isEmpty(), spec.name() + " 缺少功能键");
             assertFalse(spec.permission().isEmpty(), spec.name() + " 缺少权限节点");
@@ -74,7 +74,7 @@ class CommandRegistryTest {
     void commandNamesAndUsagesAreUnique() {
         Set<String> names = new HashSet<>();
         Set<String> usages = new HashSet<>();
-        for (CommandRegistry.Spec spec : specs()) {
+        for (CommandRegistry.Spec spec : getCommandSpecs()) {
             assertTrue(names.add(spec.name()), "命令名重复: " + spec.name());
             assertTrue(usages.add(spec.usage()), "用法重复: " + spec.usage());
         }
@@ -83,7 +83,7 @@ class CommandRegistryTest {
     @Test
     void permissionsAreDeclaredInPluginYml() throws Exception {
         ConfigurationSection declared = section("/plugin.yml", "permissions");
-        for (CommandRegistry.Spec spec : specs()) {
+        for (CommandRegistry.Spec spec : getCommandSpecs()) {
             assertTrue(declared.contains(spec.permission()),
                     spec.name() + " 的权限节点 " + spec.permission() + " 没写进 plugin.yml，玩家会拿不到权限");
         }
@@ -92,7 +92,7 @@ class CommandRegistryTest {
     @Test
     void featureKeysExistInConfigYml() throws Exception {
         ConfigurationSection features = section("/config.yml", "features");
-        for (CommandRegistry.Spec spec : specs()) {
+        for (CommandRegistry.Spec spec : getCommandSpecs()) {
             assertTrue(features.contains(spec.feature()),
                     spec.name() + " 的功能键 features." + spec.feature() + " 没写进 config.yml，开关会一直是默认值");
         }
@@ -100,7 +100,7 @@ class CommandRegistryTest {
 
     @Test
     void helpFeaturesCoverEveryCommand() {
-        for (CommandRegistry.Spec spec : specs()) {
+        for (CommandRegistry.Spec spec : getCommandSpecs()) {
             String feature = registry.featureForUsage(spec.usage());
             assertNotNull(feature, spec.name() + " 的用法串匹配不到功能键，/lban help 会漏掉这一行");
             assertTrue(feature.equals(spec.feature()),

@@ -8,19 +8,20 @@ import org.bukkit.command.TabCompleter;
 import org.bukkit.entity.Player;
 import org.leng.Lengbanlist;
 import org.leng.service.BanManager;
-import org.leng.service.BanMutationFeedback;
+import org.leng.service.BanResultFeedback;
 import org.leng.api.DurationPolicyHook;
 import org.leng.object.BanEntry;
-import org.leng.util.TimeUtils;
-import org.leng.util.Utils;
+import org.leng.util.CommandTextUtils;
+import org.leng.util.MessageUtils;
+import org.leng.util.TimeFormats;
 import java.util.Arrays;
 import java.util.ArrayList;
 import java.util.List;
-import org.leng.util.IpMatcher;
+import org.leng.util.IpPatternMatcher;
 import org.leng.object.BanIpEntry;
 import org.leng.object.PlayerIdentity;
 import org.leng.models.Model;
-import org.leng.util.SchedulerUtils;
+import org.leng.util.ServerScheduler;
 import java.util.Locale;
 
 public final class BanCommands {
@@ -37,8 +38,8 @@ public final class BanCommands {
 
         @Override
         public boolean onCommand(CommandSender sender, Command command, String label, String[] args) {
-            if (!plugin.isFeatureEnabled("ban")) {
-                plugin.sendFeatureDisabled(sender);
+            if (!plugin.isFeatureSwitchOn("ban")) {
+                plugin.sendFeatureDisabledMessage(sender);
                 return true;
             }
 
@@ -46,13 +47,13 @@ public final class BanCommands {
             if (sender instanceof Player) {
                 Player player = (Player) sender;
                 if (!sender.isOp() && !player.hasPermission("lengbanlist.ban")) {
-                    Utils.sendMessage(sender, "§c你没有权限使用此命令。");
+                    MessageUtils.sendMessage(sender, "§c你没有权限使用此命令。");
                     return false;
                 }
             }
 
 
-            CommandSupport.Args parsed = CommandSupport.parseSilent(args);
+            CommandArguments.Args parsed = CommandArguments.parseSilent(args);
             boolean silent = parsed.silent();
             args = parsed.values();
 
@@ -64,16 +65,16 @@ public final class BanCommands {
             String target = args[0];
             String timeArg = args[1];
             String rawReason = String.join(" ", Arrays.copyOfRange(args, 2, args.length));
-            String reason = CommandSupport.presetReason(plugin, rawReason);
+            String reason = CommandArguments.presetReason(plugin, rawReason);
 
 
             if (!plugin.getPunishmentGate().canPunish(sender, target)) {
-                Utils.sendMessage(sender, plugin.getModelManager().getCurrentModel().getImmunityDenied(target));
+                MessageUtils.sendMessage(sender, plugin.getModelManager().getCurrentModel().formatImmunityDenied(target));
                 return false;
             }
 
             if (plugin.getBanManager().isPlayerBanned(target)) {
-                Utils.sendMessage(sender, "§c玩家 " + target + " 已经被封禁");
+                MessageUtils.sendMessage(sender, "§c玩家 " + target + " 已经被封禁");
                 return false;
             }
 
@@ -86,19 +87,19 @@ public final class BanCommands {
                 escalationResult = plugin.getDurationPolicy().autoBan(target);
                 banDuration = escalationResult.durationMillis();
             } else {
-                banDuration = TimeUtils.parseDurationToMillis(timeArg);
+                banDuration = TimeFormats.parseDurationToMillis(timeArg);
                 if (banDuration <= 0) {
-                    CommandSupport.sendTimeFormat(sender, "", "封禁");
+                    CommandTextUtils.sendTimeFormatHint(sender, "", "封禁");
                     return false;
                 }
 
             }
 
-            long banEndTime = TimeUtils.calculateEndTime(banDuration);
+            long banEndTime = TimeFormats.calculateEndTime(banDuration);
 
             BanEntry entry = new BanEntry(
                     target,
-                    Utils.getSenderName(sender),
+                    CommandTextUtils.getSenderName(sender),
                     banEndTime,
                     reason,
                     isAuto
@@ -106,22 +107,22 @@ public final class BanCommands {
 
             BanManager.BanMutationResult result = plugin.getBanManager().tryBanPlayer(entry, silent);
             if (!result.isApplied()) {
-                BanMutationFeedback.sendFailure(sender, result, target, false);
+                BanResultFeedback.sendFailure(sender, result, target, false);
                 return true;
             }
 
             if (escalationResult != null && escalationResult.offenseCount() > 0) {
-                Utils.sendMessage(sender, plugin.getModelManager().getCurrentModel().onEscalatedBan(
-                        target, escalationResult.offenseCount(), TimeUtils.formatDuration(banDuration, TimeUtils.isEnglishLocale())));
+                MessageUtils.sendMessage(sender, plugin.getModelManager().getCurrentModel().formatEscalatedBan(
+                        target, escalationResult.offenseCount(), TimeFormats.formatDuration(banDuration, TimeFormats.isEnglishLocale())));
             }
             return true;
         }
 
         private void sendUsage(CommandSender sender) {
-            Utils.sendMessage(sender, "§c用法错误喵: /ban <玩家> <时间/auto> <原因>");
-            Utils.sendMessage(sender, "§c时间单位喵: s(秒), m(分), h(时), d(天), w(周), M(月), y(年)");
-            Utils.sendMessage(sender, "§c使用 auto 自动计算封禁时间喵（基于警告次数）");
-            Utils.sendMessage(sender, "§7在第一位加上 -s 可静默执行（不向全服广播）喵");
+            MessageUtils.sendMessage(sender, "§c用法错误喵: /ban <玩家> <时间/auto> <原因>");
+            MessageUtils.sendMessage(sender, "§c时间单位喵: s(秒), m(分), h(时), d(天), w(周), M(月), y(年)");
+            MessageUtils.sendMessage(sender, "§c使用 auto 自动计算封禁时间喵（基于警告次数）");
+            MessageUtils.sendMessage(sender, "§7在第一位加上 -s 可静默执行（不向全服广播）喵");
         }
 
         @Override
@@ -163,46 +164,46 @@ public final class BanCommands {
         }
 
         public boolean execute(CommandSender sender, String s, String[] args) {
-            if (!plugin.isFeatureEnabled("ban-ip")) {
-                plugin.sendFeatureDisabled(sender);
+            if (!plugin.isFeatureSwitchOn("ban-ip")) {
+                plugin.sendFeatureDisabledMessage(sender);
                 return true;
             }
 
             if (sender instanceof Player) {
                 Player player = (Player) sender;
                 if (!sender.isOp() && !player.hasPermission("lengbanlist.banip")) {
-                    Utils.sendMessage(sender, "§c你没有权限使用此命令。");
+                    MessageUtils.sendMessage(sender, "§c你没有权限使用此命令。");
                     return false;
                 }
             }
 
-            CommandSupport.Args parsed = CommandSupport.parseSilent(args);
+            CommandArguments.Args parsed = CommandArguments.parseSilent(args);
             boolean silent = parsed.silent();
             args = parsed.values();
 
             if (args.length < 3) {
-                Utils.sendMessage(sender, "§c用法错误喵: /ban-ip <IP> <时间/auto> <原因>");
-                Utils.sendMessage(sender, "§c时间单位喵: s(秒), m(分), h(时), d(天), w(周), M(月), y(年)");
-                Utils.sendMessage(sender, "§c使用 auto 自动计算封禁时间喵");
-                Utils.sendMessage(sender, "§7在第一位加上 -s 可静默执行（不向全服广播）喵");
+                MessageUtils.sendMessage(sender, "§c用法错误喵: /ban-ip <IP> <时间/auto> <原因>");
+                MessageUtils.sendMessage(sender, "§c时间单位喵: s(秒), m(分), h(时), d(天), w(周), M(月), y(年)");
+                MessageUtils.sendMessage(sender, "§c使用 auto 自动计算封禁时间喵");
+                MessageUtils.sendMessage(sender, "§7在第一位加上 -s 可静默执行（不向全服广播）喵");
                 return false;
             }
 
             // 通配符（1.2.x.x）必须转成 CIDR 再入库：匹配逻辑只认精确 IP 或 CIDR，
             // 原样存进去的 "1.2.x.x" 永远不会命中，封禁等于没封。
-            String ip = IpMatcher.normalizeIpOrCidr(args[0]);
+            String ip = IpPatternMatcher.normalizeIpOrCidr(args[0]);
             if (ip == null) {
-                Utils.sendMessage(sender, "§c无效的IP地址或不允许封禁此IP");
+                MessageUtils.sendMessage(sender, "§c无效的IP地址或不允许封禁此IP");
                 return false;
             }
 
-            if (!plugin.getPunishmentGate().canPunishTarget(plugin.getPunishmentGate().staffWeight(sender), ip)) {
-                Utils.sendMessage(sender, plugin.getModelManager().getCurrentModel().getImmunityDenied(ip));
+            if (!plugin.getPunishmentGate().canPunishIpTarget(plugin.getPunishmentGate().getStaffPriority(sender), ip)) {
+                MessageUtils.sendMessage(sender, plugin.getModelManager().getCurrentModel().formatImmunityDenied(ip));
                 return false;
             }
 
             if (plugin.getBanManager().isIpBanned(ip)) {
-                Utils.sendMessage(sender, "§cIP " + ip + " 已经被封禁");
+                MessageUtils.sendMessage(sender, "§cIP " + ip + " 已经被封禁");
                 return false;
             }
 
@@ -214,29 +215,29 @@ public final class BanCommands {
                 escalationResult = plugin.getDurationPolicy().autoIpBan(ip);
                 banDuration = escalationResult.durationMillis();
             } else {
-                banDuration = TimeUtils.parseDurationToMillis(args[1]);
+                banDuration = TimeFormats.parseDurationToMillis(args[1]);
                 if (banDuration <= 0) {
-                    CommandSupport.sendTimeFormat(sender, "", "封禁");
+                    CommandTextUtils.sendTimeFormatHint(sender, "", "封禁");
                     return false;
                 }
             }
 
-            long banEndTime = TimeUtils.calculateEndTime(banDuration);
+            long banEndTime = TimeFormats.calculateEndTime(banDuration);
             String rawReason = String.join(" ", Arrays.copyOfRange(args, 2, args.length));
-            String reason = CommandSupport.presetReason(plugin, rawReason);
+            String reason = CommandArguments.presetReason(plugin, rawReason);
 
             BanManager.BanMutationResult result = plugin.getBanManager().tryBanIp(
-                    new BanIpEntry(ip, Utils.getSenderName(sender), banEndTime, reason, isAuto),
+                    new BanIpEntry(ip, CommandTextUtils.getSenderName(sender), banEndTime, reason, isAuto),
                     silent
             );
             if (!result.isApplied()) {
-                BanMutationFeedback.sendFailure(sender, result, ip, true);
+                BanResultFeedback.sendFailure(sender, result, ip, true);
                 return true;
             }
 
             if (escalationResult != null && escalationResult.offenseCount() > 0) {
-                Utils.sendMessage(sender, plugin.getModelManager().getCurrentModel().onEscalatedBan(
-                        ip, escalationResult.offenseCount(), TimeUtils.formatDuration(banDuration, TimeUtils.isEnglishLocale())));
+                MessageUtils.sendMessage(sender, plugin.getModelManager().getCurrentModel().formatEscalatedBan(
+                        ip, escalationResult.offenseCount(), TimeFormats.formatDuration(banDuration, TimeFormats.isEnglishLocale())));
             }
             return true;
         }
@@ -280,8 +281,8 @@ public final class BanCommands {
         }
 
         public boolean execute(CommandSender sender, String s, String[] args) {
-            if (!plugin.isFeatureEnabled("unban")) {
-                plugin.sendFeatureDisabled(sender);
+            if (!plugin.isFeatureSwitchOn("unban")) {
+                plugin.sendFeatureDisabledMessage(sender);
                 return true;
             }
 
@@ -289,37 +290,37 @@ public final class BanCommands {
             if (sender instanceof Player) {
                 Player player = (Player) sender;
                 if (!sender.isOp() && !(player.hasPermission("lengbanlist.unban"))) {
-                    Utils.sendMessage(sender, "§c你没有权限使用此命令。");
+                    MessageUtils.sendMessage(sender, "§c你没有权限使用此命令。");
                     return false;
                 }
             }
 
 
-            CommandSupport.Args parsed = CommandSupport.parseSilent(args);
+            CommandArguments.Args parsed = CommandArguments.parseSilent(args);
             boolean silent = parsed.silent();
             args = parsed.values();
 
             if (args.length < 1) {
-                Utils.sendMessage(sender, "§c用法错误喵: /unban [-s] <玩家名/IP>");
+                MessageUtils.sendMessage(sender, "§c用法错误喵: /unban [-s] <玩家名/IP>");
                 return false;
             }
 
-            if (IpMatcher.looksLikeIp(args[0])) {
-                String normalized = IpMatcher.normalizeIpOrCidr(args[0]);
+            if (IpPatternMatcher.looksLikeIp(args[0])) {
+                String normalized = IpPatternMatcher.normalizeIpOrCidr(args[0]);
                 if (normalized == null) {
-                    Utils.sendMessage(sender, "§c无效的IP地址");
+                    MessageUtils.sendMessage(sender, "§c无效的IP地址");
                     return false;
                 }
                 BanManager.BanMutationResult result = plugin.getBanManager()
-                        .tryUnbanIp(normalized, Utils.getSenderName(sender), silent);
+                        .tryUnbanIp(normalized, CommandTextUtils.getSenderName(sender), silent);
                 if (!result.isApplied()) {
-                    BanMutationFeedback.sendFailure(sender, result, normalized, true);
+                    BanResultFeedback.sendFailure(sender, result, normalized, true);
                 }
             } else {
                 BanManager.BanMutationResult result = plugin.getBanManager()
-                        .tryUnbanPlayer(args[0], Utils.getSenderName(sender), silent);
+                        .tryUnbanPlayer(args[0], CommandTextUtils.getSenderName(sender), silent);
                 if (!result.isApplied()) {
-                    BanMutationFeedback.sendFailure(sender, result, args[0], false);
+                    BanResultFeedback.sendFailure(sender, result, args[0], false);
                 }
             }
             return true;
@@ -342,15 +343,15 @@ public final class BanCommands {
 
         @Override
         public boolean onCommand(CommandSender sender, Command command, String label, String[] args) {
-            if (!plugin.isFeatureEnabled("setban")) {
-                plugin.sendFeatureDisabled(sender);
+            if (!plugin.isFeatureSwitchOn("setban")) {
+                plugin.sendFeatureDisabledMessage(sender);
                 return true;
             }
 
 
             if (!(sender instanceof Player) || !sender.isOp()) {
                 if (!sender.hasPermission("lengbanlist.setban")) {
-                    Utils.sendMessage(sender, plugin.prefix() + "§c你没有权限使用此命令。");
+                    MessageUtils.sendMessage(sender, plugin.getMessagePrefix() + "§c你没有权限使用此命令。");
                     return true;
                 }
             }
@@ -369,11 +370,11 @@ public final class BanCommands {
             BanManager banManager = plugin.getBanManager();
 
 
-            boolean isIp = IpMatcher.looksLikeIp(target);
+            boolean isIp = IpPatternMatcher.looksLikeIp(target);
             if (isIp) {
-                String normalizedIp = IpMatcher.normalizeIpOrCidr(target);
+                String normalizedIp = IpPatternMatcher.normalizeIpOrCidr(target);
                 if (normalizedIp == null) {
-                    Utils.sendMessage(sender, plugin.prefix() + "§c无效的IP地址");
+                    MessageUtils.sendMessage(sender, plugin.getMessagePrefix() + "§c无效的IP地址");
                     return true;
                 }
                 target = normalizedIp;
@@ -381,7 +382,7 @@ public final class BanCommands {
 
 
             if (!isIp && !plugin.getPunishmentGate().canPunish(sender, target)) {
-                Utils.sendMessage(sender, plugin.getModelManager().getCurrentModel().getImmunityDenied(target));
+                MessageUtils.sendMessage(sender, plugin.getModelManager().getCurrentModel().formatImmunityDenied(target));
                 return true;
             }
 
@@ -392,7 +393,7 @@ public final class BanCommands {
                     banned = identity.hasUuid() && banManager.isPlayerBannedByUuid(identity.uuid());
                 }
                 if (!banned) {
-                    Utils.sendMessage(sender, plugin.prefix() + "§c目标 " + target + " 未被封禁，无法设置封禁时间。");
+                    MessageUtils.sendMessage(sender, plugin.getMessagePrefix() + "§c目标 " + target + " 未被封禁，无法设置封禁时间。");
                     return true;
                 }
             }
@@ -410,9 +411,9 @@ public final class BanCommands {
                         : plugin.getDurationPolicy().autoBan(target);
                 banDuration = escalationResult.durationMillis();
             } else {
-                banDuration = TimeUtils.parseDurationToMillis(timeArg);
+                banDuration = TimeFormats.parseDurationToMillis(timeArg);
                 if (banDuration <= 0) {
-                    CommandSupport.sendTimeFormat(sender, plugin.prefix(), "封禁");
+                    CommandTextUtils.sendTimeFormatHint(sender, plugin.getMessagePrefix(), "封禁");
                     return true;
                 }
             }
@@ -423,10 +424,10 @@ public final class BanCommands {
 
                 BanIpEntry existingBanIp = banManager.getBanIpEntry(target);
                 if (existingBanIp == null) {
-                    Utils.sendMessage(sender, plugin.prefix() + "§cIP " + target + " 未被封禁，无法设置封禁时间。");
+                    MessageUtils.sendMessage(sender, plugin.getMessagePrefix() + "§cIP " + target + " 未被封禁，无法设置封禁时间。");
                     return true;
                 }
-                BanIpEntry updatedIp = existingBanIp.withEndTime(TimeUtils.calculateEndTime(banDuration))
+                BanIpEntry updatedIp = existingBanIp.withEndTime(TimeFormats.calculateEndTime(banDuration))
                         .withReason(reason)
                         .withAuto(isAuto);
                 result = banManager.tryUpdateIpBan(updatedIp);
@@ -440,17 +441,17 @@ public final class BanCommands {
                     }
                 }
                 if (existingBan == null) {
-                    Utils.sendMessage(sender, plugin.prefix() + "§c玩家 " + target + " 未被封禁，无法设置封禁时间。");
+                    MessageUtils.sendMessage(sender, plugin.getMessagePrefix() + "§c玩家 " + target + " 未被封禁，无法设置封禁时间。");
                     return true;
                 }
-                BanEntry updatedBan = existingBan.withEndTime(TimeUtils.calculateEndTime(banDuration))
+                BanEntry updatedBan = existingBan.withEndTime(TimeFormats.calculateEndTime(banDuration))
                         .withReason(reason)
                         .withAuto(isAuto);
                 result = banManager.tryUpdateBan(updatedBan);
             }
 
             if (!result.isApplied()) {
-                BanMutationFeedback.sendFailure(sender, result, target, isIp);
+                BanResultFeedback.sendFailure(sender, result, target, isIp);
                 return true;
             }
 
@@ -459,23 +460,23 @@ public final class BanCommands {
             if (banDuration == Long.MAX_VALUE) {
                 durationStr = "永久";
             } else {
-                durationStr = TimeUtils.formatDuration(banDuration);
+                durationStr = TimeFormats.formatDuration(banDuration);
             }
 
             if (escalationResult != null && escalationResult.offenseCount() > 0) {
-                Utils.sendMessage(sender, plugin.getModelManager().getCurrentModel().onEscalatedBan(
-                        target, escalationResult.offenseCount(), TimeUtils.formatDuration(banDuration)));
+                MessageUtils.sendMessage(sender, plugin.getModelManager().getCurrentModel().formatEscalatedBan(
+                        target, escalationResult.offenseCount(), TimeFormats.formatDuration(banDuration)));
             }
-            Utils.sendMessage(sender, plugin.prefix() + "§a成功更新目标 " + target + " 的封禁时间，新的封禁时长为: §e" + durationStr + "§a，理由: §e" + reason);
-            plugin.getAuditManager().log("设置封禁时间", Utils.getSenderName(sender), target, durationStr + " - " + reason);
+            MessageUtils.sendMessage(sender, plugin.getMessagePrefix() + "§a成功更新目标 " + target + " 的封禁时间，新的封禁时长为: §e" + durationStr + "§a，理由: §e" + reason);
+            plugin.getAuditManager().log("设置封禁时间", CommandTextUtils.getSenderName(sender), target, durationStr + " - " + reason);
 
             return true;
         }
 
         private void sendUsage(CommandSender sender) {
-            Utils.sendMessage(sender, plugin.prefix() + "§c用法错误喵: /setban <玩家名/IP> <时间/forever/auto> <理由>");
-            Utils.sendMessage(sender, plugin.prefix() + "§c时间单位喵: s(秒), m(分钟), h(小时), d(天), w(周), M(月), y(年)");
-            Utils.sendMessage(sender, plugin.prefix() + "§c使用 'forever' 表示永久封禁，使用 'auto' 自动计算封禁时间喵（基于警告次数）");
+            MessageUtils.sendMessage(sender, plugin.getMessagePrefix() + "§c用法错误喵: /setban <玩家名/IP> <时间/forever/auto> <理由>");
+            MessageUtils.sendMessage(sender, plugin.getMessagePrefix() + "§c时间单位喵: s(秒), m(分钟), h(小时), d(天), w(周), M(月), y(年)");
+            MessageUtils.sendMessage(sender, plugin.getMessagePrefix() + "§c使用 'forever' 表示永久封禁，使用 'auto' 自动计算封禁时间喵（基于警告次数）");
         }
 
         @Override
@@ -508,52 +509,54 @@ public final class BanCommands {
 
         @Override
         public boolean onCommand(CommandSender sender, Command command, String label, String[] args) {
-            if (!plugin.isFeatureEnabled("kick")) {
-                plugin.sendFeatureDisabled(sender);
+            if (!plugin.isFeatureSwitchOn("kick")) {
+                plugin.sendFeatureDisabledMessage(sender);
                 return true;
             }
 
             if (!sender.hasPermission("lengbanlist.kick")) {
-                Utils.sendMessage(sender, plugin.prefix() + "§c你没有权限使用此命令。");
+                MessageUtils.sendMessage(sender, plugin.getMessagePrefix() + "§c你没有权限使用此命令。");
                 return true;
             }
 
-            String senderKey = Utils.getSenderName(sender);
+            String senderKey = CommandTextUtils.getSenderName(sender);
             long now = System.currentTimeMillis();
             Long last = LAST_KICK.get(senderKey);
             if (last != null && now - last < KICK_COOLD_MS) {
-                Utils.sendMessage(sender, plugin.prefix() + "§e操作过于频繁,请稍候再试");
+                MessageUtils.sendMessage(sender, plugin.getMessagePrefix() + "§e操作过于频繁,请稍候再试");
                 return true;
             }
             LAST_KICK.put(senderKey, now);
 
-            CommandSupport.Args parsed = CommandSupport.parseSilent(args);
+            CommandArguments.Args parsed = CommandArguments.parseSilent(args);
             boolean silent = parsed.silent();
             args = parsed.values();
 
             if (args.length < 1) {
-                Utils.sendMessage(sender, plugin.prefix() + "§c用法喵: /kick [-s] <玩家> [原因]");
+                MessageUtils.sendMessage(sender, plugin.getMessagePrefix() + "§c用法喵: /kick [-s] <玩家> [原因]");
                 return true;
             }
 
             Player target = Bukkit.getPlayer(args[0]);
             if (target == null) {
-                Utils.sendMessage(sender, plugin.prefix() + "§c玩家 " + args[0] + " 不在线或不存在。");
+                MessageUtils.sendMessage(sender, plugin.getMessagePrefix() + "§c玩家 " + args[0] + " 不在线或不存在。");
                 return true;
             }
 
             if (!plugin.getPunishmentGate().canPunish(sender, target.getName())) {
-                Utils.sendMessage(sender, plugin.getModelManager().getCurrentModel().getImmunityDenied(target.getName()));
+                MessageUtils.sendMessage(sender, plugin.getModelManager().getCurrentModel().formatImmunityDenied(target.getName()));
                 return true;
             }
 
             String reason = args.length > 1 ? String.join(" ", Arrays.copyOfRange(args, 1, args.length)) : "§c你已被管理员踢出服务器";
             Model model = plugin.getModelManager().getCurrentModel();
 
-            SchedulerUtils.runTask(plugin, target, () -> target.kickPlayer(model.getKickMessage(reason)));
-            plugin.getAuditManager().log("踢出", Utils.getSenderName(sender), target.getName(), reason);
+            String kickScreen = model.formatKickScreen(target.getName(),
+                    org.leng.service.BanScreenMessage.modelLabel(), senderKey, reason);
+            ServerScheduler.runTask(plugin, target, () -> target.kickPlayer(kickScreen));
+            plugin.getAuditManager().log("踢出", CommandTextUtils.getSenderName(sender), target.getName(), reason);
             if (!silent) {
-                Utils.sendMessage(sender, plugin.prefix() + model.onKickSuccess(target.getName(), reason));
+                MessageUtils.sendMessage(sender, plugin.getMessagePrefix() + model.formatKickSuccess(target.getName(), reason));
             }
 
             return true;

@@ -3,8 +3,8 @@ package org.leng.service;
 import org.bukkit.command.CommandSender;
 import org.leng.Lengbanlist;
 import org.leng.object.SyncEvent;
-import org.leng.util.SchedulerUtils;
-import org.leng.util.Utils;
+import org.leng.util.MessageUtils;
+import org.leng.util.ServerScheduler;
 
 import java.util.HashSet;
 import java.util.List;
@@ -21,8 +21,8 @@ public class SyncManager {
     private static final long ERROR_LOG_INTERVAL_MILLIS = 30000L;
 
     private final Lengbanlist plugin;
-    private SchedulerUtils.SchedulerTask pollTask;
-    private SchedulerUtils.SchedulerTask autoSyncTask;
+    private ServerScheduler.SchedulerTask pollTask;
+    private ServerScheduler.SchedulerTask autoSyncTask;
 
     private volatile long cursor = CURSOR_UNINITIALIZED;
     private volatile long lastPollAt;
@@ -81,12 +81,12 @@ public class SyncManager {
         cursor = CURSOR_UNINITIALIZED;
         if (isEventPollEnabled()) {
             long intervalTicks = getPollSeconds() * 20L;
-            pollTask = SchedulerUtils.runTaskTimerAsynchronously(plugin, this::pollEvents, intervalTicks, intervalTicks);
+            pollTask = ServerScheduler.runTaskTimerAsynchronously(plugin, this::pollEvents, intervalTicks, intervalTicks);
             plugin.getLogger().info("跨服事件同步已启动，拉取间隔 " + getPollSeconds() + " 秒");
         }
         if (isAutoSyncEnabled()) {
             long intervalTicks = getAutoSyncIntervalSeconds() * 20L;
-            autoSyncTask = SchedulerUtils.runTaskTimerAsynchronously(plugin, () -> performSync(null), intervalTicks, intervalTicks);
+            autoSyncTask = ServerScheduler.runTaskTimerAsynchronously(plugin, () -> performSync(null), intervalTicks, intervalTicks);
             plugin.getLogger().info("跨服全量兜底同步已启动，间隔 " + getAutoSyncIntervalSeconds() + " 秒");
         }
     }
@@ -180,9 +180,9 @@ public class SyncManager {
             }
         }
         if (!muteTargets.isEmpty() && plugin.getMuteManager() != null) {
-            for (String target : muteTargets) {
-                plugin.getMuteManager().invalidate(target);
-            }
+            // 不能只按 target 清缓存：IP 目标的 isIpMuted 只查 ipMuteCache，
+            // 清掉之后没有 DB 兜底，别的服新加的 IP 禁言会被漏到下一次全量同步。
+            plugin.getMuteManager().reloadMuteCache();
         }
         if (freezeChanged && plugin.getFreezeManager() != null) {
             plugin.getFreezeManager().reload();
@@ -191,14 +191,14 @@ public class SyncManager {
 
     public void execute(CommandSender sender) {
         if (!isAvailable()) {
-            Utils.sendMessage(sender, plugin.prefix() + "§c当前为单机 SQLite 数据库，仅共享数据库（MySQL / MariaDB / PostgreSQL）支持跨服同步。");
+            MessageUtils.sendMessage(sender, plugin.getMessagePrefix() + "§c当前为单机 SQLite 数据库，仅共享数据库（MySQL / MariaDB / PostgreSQL）支持跨服同步。");
             return;
         }
         performSync(sender);
     }
 
     private void performSync(CommandSender sender) {
-        SchedulerUtils.runAsync(plugin, () -> {
+        ServerScheduler.runAsync(plugin, () -> {
             SyncResult result = new SyncResult();
             result.bans = plugin.getDatabaseManager().countActiveBans();
             result.ipBans = plugin.getDatabaseManager().countActiveIpBans();
@@ -218,12 +218,12 @@ public class SyncManager {
                 }
                 return;
             }
-            SchedulerUtils.runTask(plugin, () -> {
+            ServerScheduler.runTask(plugin, () -> {
                 if (!muteCacheReloaded) {
-                    Utils.sendMessage(sender, plugin.prefix() + "§c跨服同步未完成：禁言缓存刷新失败，请稍后重试。");
+                    MessageUtils.sendMessage(sender, plugin.getMessagePrefix() + "§c跨服同步未完成：禁言缓存刷新失败，请稍后重试。");
                     return;
                 }
-                Utils.sendMessage(sender, plugin.prefix() + "§a跨服同步完成：封禁 " + result.bans + " 条 / IP封禁 " + result.ipBans + " 条 / 禁言 " + result.mutes + " 条 / 警告 " + result.warnings + " 条 / 冻结 " + result.freezes + " 条，缓存已刷新");
+                MessageUtils.sendMessage(sender, plugin.getMessagePrefix() + "§a跨服同步完成：封禁 " + result.bans + " 条 / IP封禁 " + result.ipBans + " 条 / 禁言 " + result.mutes + " 条 / 警告 " + result.warnings + " 条 / 冻结 " + result.freezes + " 条，缓存已刷新");
             });
         });
     }

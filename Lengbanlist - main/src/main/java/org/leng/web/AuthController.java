@@ -10,7 +10,7 @@ import java.io.IOException;
 
 public class AuthController extends WebController {
 
-    public AuthController(Lengbanlist plugin, AuthManager authManager) {
+    public AuthController(Lengbanlist plugin, WebAuthManager authManager) {
         super(plugin, authManager);
     }
 

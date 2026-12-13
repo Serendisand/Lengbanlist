@@ -99,7 +99,7 @@ final class LuaEventBridge implements Listener {
             context.set("set_cancelled", new VarArgFunction() {
                 @Override
                 public Varargs invoke(Varargs args) {
-                    boolean cancelled = LuaValues.arg(args, 1).toboolean();
+                    boolean cancelled = LuaValueConverter.arg(args, 1).toboolean();
                     event.setCancelled(cancelled);
                     context.set("cancelled", LuaValue.valueOf(cancelled));
                     return NONE;
@@ -109,6 +109,10 @@ final class LuaEventBridge implements Listener {
     }
 
     private void fire(String name, Player player, Consumer<LuaTable> decorate) {
+        // 扩展被配置关闭或被强制停用后，监听器虽然还挂着，也不能再执行脚本。
+        if (!owner.isEnabled() || !owner.getDisabledReason().isEmpty()) {
+            return;
+        }
         List<LuaValue> subscribed = handlers.get(name);
         if (subscribed == null || subscribed.isEmpty()) {
             return;
@@ -116,7 +120,7 @@ final class LuaEventBridge implements Listener {
         for (LuaValue handler : subscribed) {
             LuaTable context = new LuaTable();
             context.set("name", LuaValue.valueOf(name));
-            context.set("player", player == null ? LuaValue.NIL : LuaValues.playerProxy(player));
+            context.set("player", player == null ? LuaValue.NIL : LuaValueConverter.playerProxy(player));
             if (decorate != null) {
                 decorate.accept(context);
             }

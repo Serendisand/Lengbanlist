@@ -15,14 +15,14 @@ public class GuiCleanupListener implements Listener {
 
     @EventHandler
     public void onQuit(PlayerQuitEvent event) {
-        plugin.getGuiSessionManager().clear(event.getPlayer().getUniqueId());
+        plugin.getGuiSessionStore().clearSession(event.getPlayer().getUniqueId());
     }
 
     @EventHandler
     public void onClose(InventoryCloseEvent event) {
         String title = event.getView().getTitle();
         if (title.startsWith("§bLengbanlist") || title.equals(org.leng.integration.ModelManager.MODEL_UI_TITLE)) {
-            plugin.getGuiSessionManager().clear(event.getPlayer().getUniqueId());
+            plugin.getGuiSessionStore().clearSession(event.getPlayer().getUniqueId());
         }
     }
 }

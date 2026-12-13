@@ -11,7 +11,7 @@ import java.util.concurrent.atomic.AtomicReference;
 
 public class WarnController extends WebController {
 
-    public WarnController(Lengbanlist plugin, AuthManager authManager) {
+    public WarnController(Lengbanlist plugin, WebAuthManager authManager) {
         super(plugin, authManager);
     }
 
@@ -34,21 +34,31 @@ public class WarnController extends WebController {
         try {
             JsonObject json = JsonParser.parseString(WebResponse.readBody(exchange)).getAsJsonObject();
             String target = json.get("target").getAsString();
+            if (target == null || target.isBlank()) {
+                WebResponse.sendError(exchange, 400, "target 不能为空");
+                return;
+            }
             String reason = json.has("reason") ? json.get("reason").getAsString() : "管理员操作";
             String staff = authManager.resolveActor(extractToken(exchange));
             final String finalStaff = staff;
 
             AtomicReference<String> outcome = new AtomicReference<>("ok");
             boolean completed = runSync(exchange, () -> {
-                if (!plugin.getPunishmentGate().canPunish(plugin.getPunishmentGate().webOperatorWeight(), target)) {
+                if (!plugin.getPunishmentGate().canPunish(plugin.getPunishmentGate().getWebOperatorPriority(), target)) {
                     outcome.set("403");
                     return;
                 }
-                plugin.getWarnManager().warnPlayer(target, finalStaff, reason);
+                if (!plugin.getWarnManager().warnPlayer(target, finalStaff, reason)) {
+                    outcome.set("db");
+                }
             });
             if (!completed) return;
             if ("403".equals(outcome.get())) {
                 WebResponse.sendError(exchange, 403, "目标权重高于操作者,无法执行");
+                return;
+            }
+            if ("db".equals(outcome.get())) {
+                WebResponse.sendError(exchange, 500, "警告写入失败，请稍后重试");
                 return;
             }
 

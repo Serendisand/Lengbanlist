@@ -78,4 +78,16 @@ class StorageMigrationManagerTest {
         assertEquals(1, db.countIpBanHistory("203.0.113.9"));
         assertEquals(1, db.getAllMutes().size());
     }
+
+    @Test
+    void ipv6BanipYaml_keepsAddressIntact() throws Exception {
+        long end = System.currentTimeMillis() + 600_000L;
+        Files.writeString(tempDir.resolve("banip-list.yml"),
+                "banip-list:\n  - \"2001:db8::5:staff:" + end + ":VPN:false\"\n", StandardCharsets.UTF_8);
+
+        new StorageMigrationManager(plugin, db).migrateYamlIfNeeded();
+
+        assertTrue(db.isIpBanned("2001:db8::5"), "IPv6 地址不能被冒号拆分弄丢");
+        assertEquals(1, db.countIpBanHistory("2001:db8::5"));
+    }
 }

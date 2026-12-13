@@ -6,9 +6,9 @@ import org.bukkit.entity.Player;
 import org.leng.Lengbanlist;
 import org.leng.models.Model;
 import org.leng.object.FreezeEntry;
-import org.leng.util.ErrorLog;
-import org.leng.util.SchedulerUtils;
-import org.leng.util.Utils;
+import org.leng.util.ErrorReporter;
+import org.leng.util.MessageUtils;
+import org.leng.util.ServerScheduler;
 
 import java.io.File;
 import java.util.Collection;
@@ -105,9 +105,13 @@ public class FreezeManager {
                 System.currentTimeMillis(),
                 reason == null ? "" : reason);
         try {
-            db.saveFreeze(entry);
+            if (!db.saveFreeze(entry)) {
+                ErrorReporter.record(plugin, "冻结记录写入数据库失败: " + target.getName(),
+                        "saveFreeze returned false");
+                return false;
+            }
         } catch (Exception e) {
-            ErrorLog.record(plugin, "冻结记录写入数据库失败: " + target.getName(), e);
+            ErrorReporter.record(plugin, "冻结记录写入数据库失败: " + target.getName(), e);
             return false;
         }
         synchronized (frozen) {
@@ -123,16 +127,19 @@ public class FreezeManager {
             return false;
         }
         String key = entry.key();
+        boolean databaseRemoved;
         try {
-            db.deleteFreeze(entry.player());
+            databaseRemoved = db.deleteFreeze(entry.player());
         } catch (Exception e) {
-            ErrorLog.record(plugin, "冻结记录删除失败: " + entry.player(), e);
+            ErrorReporter.record(plugin, "冻结记录删除失败: " + entry.player(), e);
             return false;
         }
         synchronized (frozen) {
             mutationGeneration++;
             missCache.clear();
-            return frozen.remove(key) != null;
+            boolean cachedRemoved = frozen.remove(key) != null;
+            // 以数据库结果为准：缓存可能已被跨服同步刷新掉，但记录确实删除了。
+            return databaseRemoved || cachedRemoved;
         }
     }
 
@@ -140,10 +147,15 @@ public class FreezeManager {
         if (frozen.isEmpty()) {
             return 0;
         }
+        int databaseRemoved;
         try {
-            db.deleteAllFreezes();
+            databaseRemoved = db.deleteAllFreezes();
         } catch (Exception e) {
-            ErrorLog.record(plugin, "清空冻结记录失败", e);
+            ErrorReporter.record(plugin, "清空冻结记录失败", e);
+            return 0;
+        }
+        if (databaseRemoved < 0) {
+            ErrorReporter.record(plugin, "清空冻结记录失败", "deleteAllFreezes returned -1");
             return 0;
         }
         synchronized (frozen) {
@@ -171,7 +183,7 @@ public class FreezeManager {
             }
             return true;
         } catch (Exception e) {
-            ErrorLog.record(plugin, "读取冻结记录失败，沿用现有缓存", e);
+            ErrorReporter.record(plugin, "读取冻结记录失败，沿用现有缓存", e);
             return false;
         }
     }
@@ -184,11 +196,11 @@ public class FreezeManager {
         String message = model.getFreezeNotify(reason);
         String title = model.getFreezeTitle();
         String subtitle = model.getFreezeSubtitle(reason);
-        SchedulerUtils.runTask(plugin, target, () -> {
+        ServerScheduler.runTask(plugin, target, () -> {
             if (!target.isOnline()) {
                 return;
             }
-            Utils.sendMessage(target, message);
+            MessageUtils.sendMessage(target, message);
             target.sendTitle(title, subtitle, TITLE_FADE_IN_TICKS, TITLE_STAY_TICKS, TITLE_FADE_OUT_TICKS);
         });
     }
@@ -211,12 +223,13 @@ public class FreezeManager {
                     if (player.isEmpty()) {
                         continue;
                     }
-                    db.saveFreeze(new FreezeEntry(
+                    if (db.saveFreeze(new FreezeEntry(
                             player,
                             section.getString(key + ".staff", "CONSOLE"),
                             section.getLong(key + ".time", System.currentTimeMillis()),
-                            section.getString(key + ".reason", "")));
-                    imported++;
+                            section.getString(key + ".reason", "")))) {
+                        imported++;
+                    }
                 }
             }
             File backup = new File(plugin.getDataFolder(), "frozen.yml.migrated");
@@ -224,7 +237,7 @@ public class FreezeManager {
                 plugin.getLogger().info("已把 frozen.yml 中的 " + imported + " 条冻结记录迁移到数据库");
             }
         } catch (Exception e) {
-            ErrorLog.record(plugin, "迁移 frozen.yml 到数据库失败", e);
+            ErrorReporter.record(plugin, "迁移 frozen.yml 到数据库失败", e);
         }
     }
 }

@@ -88,7 +88,7 @@ public class StorageMigrationManager {
         int count = 0;
         int failures = 0;
         for (String entry : load(file).getStringList("banip-list")) {
-            ParsedEntry parsed = parseEntry(entry, 3, true);
+            ParsedEntry parsed = parseIpEntry(entry);
             if (parsed == null) {
                 warn(file, entry, null);
                 continue;
@@ -206,6 +206,51 @@ public class StorageMigrationManager {
         finish("yaml.reports.migrated", file, count, failures);
     }
 
+    /**
+     * IP 行不能简单按冒号切三刀：IPv6 地址本身就含冒号。
+     * 从左往右尝试每个前缀，第一个能构成合法 IP/CIDR/通配符、且后面跟着
+     * staff/时间/布尔标记的，就是真正的地址。
+     */
+    private ParsedEntry parseIpEntry(String entry) {
+        if (entry == null) {
+            return null;
+        }
+        String[] raw = entry.split(":", -1);
+        if (raw.length < 5) {
+            return null;
+        }
+        String last = raw[raw.length - 1];
+        if (!"true".equalsIgnoreCase(last) && !"false".equalsIgnoreCase(last)) {
+            return null;
+        }
+        int maxIpTokens = raw.length - 4;
+        for (int tokens = 1; tokens <= maxIpTokens; tokens++) {
+            String candidate = String.join(":", java.util.Arrays.copyOfRange(raw, 0, tokens));
+            if (!org.leng.util.IpPatternMatcher.isValidIpOrCidrOrWildcard(candidate)) {
+                continue;
+            }
+            long time;
+            try {
+                time = Long.parseLong(raw[tokens + 1]);
+            } catch (NumberFormatException e) {
+                continue;
+            }
+            ParsedEntry parsed = new ParsedEntry();
+            parsed.parts.add(candidate);
+            parsed.parts.add(raw[tokens]);
+            parsed.parts.add(String.valueOf(time));
+            StringBuilder reason = new StringBuilder();
+            for (int i = tokens + 2; i < raw.length - 1; i++) {
+                if (reason.length() > 0) reason.append(':');
+                reason.append(raw[i]);
+            }
+            parsed.reason = reason.toString();
+            parsed.flag = Boolean.parseBoolean(last);
+            return parsed;
+        }
+        return null;
+    }
+
     private ParsedEntry parseEntry(String entry, int fixedPrefixFields, boolean booleanSuffix) {
         String[] raw = entry.split(":");
         int minimum = fixedPrefixFields + 1 + (booleanSuffix ? 1 : 0);
@@ -260,7 +305,7 @@ public class StorageMigrationManager {
         if (e == null) {
             plugin.getLogger().warning(message);
         } else {
-            org.leng.util.ErrorLog.record(plugin, message, e);
+            org.leng.util.ErrorReporter.record(plugin, message, e);
         }
     }
 

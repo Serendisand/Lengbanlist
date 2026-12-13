@@ -12,10 +12,11 @@ import org.leng.object.BanIpEntry;
 import org.leng.object.ReportBanEntry;
 import org.leng.object.ReportEntry;
 import org.leng.storage.DatabaseManager;
-import org.leng.util.IpMatcher;
-import org.leng.util.SchedulerUtils;
-import org.leng.util.TimeUtils;
-import org.leng.util.Utils;
+import org.leng.util.CommandTextUtils;
+import org.leng.util.IpPatternMatcher;
+import org.leng.util.MessageUtils;
+import org.leng.util.ServerScheduler;
+import org.leng.util.TimeFormats;
 
 import java.util.List;
 import java.util.UUID;
@@ -123,7 +124,7 @@ public class ReportManager {
             return new SubmitOutcome(SubmitResult.DB_ERROR, report, 0L);
         }
         plugin.getAuditManager().log("提交举报", reporter.getName(), safeTarget, safeReason);
-        SchedulerUtils.runSync(plugin, () -> notifyStaff(report));
+        ServerScheduler.runSync(plugin, () -> notifyStaff(report));
         return new SubmitOutcome(SubmitResult.OK, report, 0L);
     }
 
@@ -145,7 +146,7 @@ public class ReportManager {
         }
         plugin.getAuditManager().log("受理举报", actor, report.getTarget(),
                 "编号: " + report.getId() + " - " + report.getReason());
-        notifyReporter(report, plugin.prefix() + "§a你的举报已被受理，受理人：" + actor
+        notifyReporter(report, plugin.getMessagePrefix() + "§a你的举报已被受理，受理人：" + actor
                 + "，举报编号：" + report.getId() + "，将尽快处理。");
         return ActionResult.OK;
     }
@@ -164,7 +165,7 @@ public class ReportManager {
         }
         plugin.getAuditManager().log("关闭举报", actor, report.getTarget(),
                 "编号: " + report.getId() + " - " + report.getReason());
-        notifyReporter(report, plugin.prefix() + "§e你的举报(编号：" + report.getId()
+        notifyReporter(report, plugin.getMessagePrefix() + "§e你的举报(编号：" + report.getId()
                 + ")已被管理员关闭。");
         return ActionResult.OK;
     }
@@ -174,19 +175,19 @@ public class ReportManager {
             return;
         }
         switch (outcome.result()) {
-            case OK -> Utils.sendMessage(sender, plugin.prefix() + "§a举报已提交: "
+            case OK -> MessageUtils.sendMessage(sender, plugin.getMessagePrefix() + "§a举报已提交: "
                     + outcome.report().getTarget() + " - " + outcome.report().getReason()
                     + "，举报编号：" + outcome.report().getId());
-            case COOLDOWN -> Utils.sendMessage(sender, plugin.prefix() + "§c你在"
-                    + TimeUtils.formatDuration(outcome.remainingMillis())
+            case COOLDOWN -> MessageUtils.sendMessage(sender, plugin.getMessagePrefix() + "§c你在"
+                    + TimeFormats.formatDuration(outcome.remainingMillis())
                     + "内已举报过该玩家，且该举报尚未处理完毕，请耐心等待！");
-            case RATE_LIMITED -> Utils.sendMessage(sender, plugin.prefix() + "§c举报太频繁啦，请在"
-                    + TimeUtils.formatDuration(outcome.remainingMillis()) + "后再试喵！");
-            case REPORT_BANNED -> Utils.sendMessage(sender, plugin.prefix() + "§c你的举报功能已被禁用，剩余 "
-                    + TimeUtils.formatDuration(outcome.remainingMillis()) + "。");
-            case SELF -> Utils.sendMessage(sender, plugin.prefix() + "§c不能举报自己喵！");
-            case INVALID -> Utils.sendMessage(sender, plugin.prefix() + "§c举报玩家名和原因都不能为空喵！");
-            case DB_ERROR -> Utils.sendMessage(sender, plugin.prefix() + "§c举报保存失败，请稍后再试或联系管理员。");
+            case RATE_LIMITED -> MessageUtils.sendMessage(sender, plugin.getMessagePrefix() + "§c举报太频繁啦，请在"
+                    + TimeFormats.formatDuration(outcome.remainingMillis()) + "后再试喵！");
+            case REPORT_BANNED -> MessageUtils.sendMessage(sender, plugin.getMessagePrefix() + "§c你的举报功能已被禁用，剩余 "
+                    + TimeFormats.formatDuration(outcome.remainingMillis()) + "。");
+            case SELF -> MessageUtils.sendMessage(sender, plugin.getMessagePrefix() + "§c不能举报自己喵！");
+            case INVALID -> MessageUtils.sendMessage(sender, plugin.getMessagePrefix() + "§c举报玩家名和原因都不能为空喵！");
+            case DB_ERROR -> MessageUtils.sendMessage(sender, plugin.getMessagePrefix() + "§c举报保存失败，请稍后再试或联系管理员。");
         }
     }
 
@@ -195,11 +196,11 @@ public class ReportManager {
             return;
         }
         switch (result) {
-            case OK -> Utils.sendMessage(sender, plugin.prefix() + "§a你已受理举报：" + reportId);
-            case NOT_FOUND -> Utils.sendMessage(sender, plugin.prefix() + "§c未找到举报编号: " + reportId);
-            case FINALIZED -> Utils.sendMessage(sender, plugin.prefix() + "§c该举报已处理，无法再次操作。");
-            case ALREADY_ACCEPTED -> Utils.sendMessage(sender, plugin.prefix() + "§e该举报已被受理。");
-            case DB_ERROR -> Utils.sendMessage(sender, plugin.prefix() + "§c操作失败，请稍后再试。");
+            case OK -> MessageUtils.sendMessage(sender, plugin.getMessagePrefix() + "§a你已受理举报：" + reportId);
+            case NOT_FOUND -> MessageUtils.sendMessage(sender, plugin.getMessagePrefix() + "§c未找到举报编号: " + reportId);
+            case FINALIZED -> MessageUtils.sendMessage(sender, plugin.getMessagePrefix() + "§c该举报已处理，无法再次操作。");
+            case ALREADY_ACCEPTED -> MessageUtils.sendMessage(sender, plugin.getMessagePrefix() + "§e该举报已被受理。");
+            case DB_ERROR -> MessageUtils.sendMessage(sender, plugin.getMessagePrefix() + "§c操作失败，请稍后再试。");
         }
     }
 
@@ -208,11 +209,11 @@ public class ReportManager {
             return;
         }
         switch (result) {
-            case OK -> Utils.sendMessage(sender, plugin.prefix() + "§a你已关闭举报: " + reportId);
-            case NOT_FOUND -> Utils.sendMessage(sender, plugin.prefix() + "§c未找到举报编号: " + reportId);
-            case FINALIZED -> Utils.sendMessage(sender, plugin.prefix() + "§c该举报已处理，无法再次操作。");
-            case ALREADY_ACCEPTED -> Utils.sendMessage(sender, plugin.prefix() + "§e该举报已被受理。");
-            case DB_ERROR -> Utils.sendMessage(sender, plugin.prefix() + "§c操作失败，请稍后再试。");
+            case OK -> MessageUtils.sendMessage(sender, plugin.getMessagePrefix() + "§a你已关闭举报: " + reportId);
+            case NOT_FOUND -> MessageUtils.sendMessage(sender, plugin.getMessagePrefix() + "§c未找到举报编号: " + reportId);
+            case FINALIZED -> MessageUtils.sendMessage(sender, plugin.getMessagePrefix() + "§c该举报已处理，无法再次操作。");
+            case ALREADY_ACCEPTED -> MessageUtils.sendMessage(sender, plugin.getMessagePrefix() + "§e该举报已被受理。");
+            case DB_ERROR -> MessageUtils.sendMessage(sender, plugin.getMessagePrefix() + "§c操作失败，请稍后再试。");
         }
     }
 
@@ -289,8 +290,8 @@ public class ReportManager {
         long remaining = ban.endTime() == Long.MAX_VALUE
                 ? Long.MAX_VALUE
                 : Math.max(0L, ban.endTime() - System.currentTimeMillis());
-        Utils.sendMessage(sender, plugin.prefix() + "§c你的举报功能已被禁用（剩余 "
-                + TimeUtils.formatDuration(remaining) + "），原因：" + ban.reason());
+        MessageUtils.sendMessage(sender, plugin.getMessagePrefix() + "§c你的举报功能已被禁用（剩余 "
+                + TimeFormats.formatDuration(remaining) + "），原因：" + ban.reason());
     }
 
     /** 管理员处罚举报人：在 endTime 之前禁止其提交举报。 */
@@ -307,9 +308,9 @@ public class ReportManager {
         plugin.getAuditManager().log("禁用举报", safeStaff, target, safeReason);
         Player online = Bukkit.getPlayer(target);
         if (online != null) {
-            SchedulerUtils.runSync(plugin, () -> Utils.sendMessage(online, plugin.prefix()
+            ServerScheduler.runSync(plugin, () -> MessageUtils.sendMessage(online, plugin.getMessagePrefix()
                     + "§c你的举报功能已被管理员禁用，原因：" + safeReason
-                    + "，剩余 " + TimeUtils.formatDuration(
+                    + "，剩余 " + TimeFormats.formatDuration(
                             endTime == Long.MAX_VALUE ? Long.MAX_VALUE : Math.max(0L, endTime - System.currentTimeMillis()))));
         }
         return true;
@@ -321,7 +322,9 @@ public class ReportManager {
         if (active == null) {
             return false;
         }
-        plugin.getDatabaseManager().deleteReportBan(target);
+        if (!plugin.getDatabaseManager().deleteReportBan(target)) {
+            return false;
+        }
         plugin.getAuditManager().log("解除举报禁用", actor, target, active.reason());
         return true;
     }
@@ -334,7 +337,7 @@ public class ReportManager {
         if (reporter == null) {
             return;
         }
-        SchedulerUtils.runSync(plugin, () -> Utils.sendMessage(reporter, message));
+        ServerScheduler.runSync(plugin, () -> MessageUtils.sendMessage(reporter, message));
     }
 
     private void notifyStaff(ReportEntry report) {
@@ -346,8 +349,8 @@ public class ReportManager {
                     + " X:" + (int) targetPlayer.getLocation().getX()
                     + " Y:" + (int) targetPlayer.getLocation().getY()
                     + " Z:" + (int) targetPlayer.getLocation().getZ() + ")";
-            targetComponent = Utils.clickableText("§c" + report.getTarget(),
-                    "/lban tp " + Utils.escapeCommandArg(report.getTarget()));
+            targetComponent = CommandTextUtils.createCommandButton("§c" + report.getTarget(),
+                    "/lban tp " + CommandTextUtils.escapeCommandArg(report.getTarget()));
         } else {
             targetComponent = new TextComponent("§7" + report.getTarget());
         }
@@ -355,8 +358,8 @@ public class ReportManager {
         Player reporterPlayer = Bukkit.getPlayer(report.getReporter());
         BaseComponent reporterComponent;
         if (reporterPlayer != null) {
-            reporterComponent = Utils.clickableText("§e" + report.getReporter(),
-                    "/lban tp " + Utils.escapeCommandArg(report.getReporter()));
+            reporterComponent = CommandTextUtils.createCommandButton("§e" + report.getReporter(),
+                    "/lban tp " + CommandTextUtils.escapeCommandArg(report.getReporter()));
         } else {
             reporterComponent = new TextComponent("§7" + report.getReporter());
         }
@@ -365,8 +368,8 @@ public class ReportManager {
             if (!admin.hasPermission("lengbanlist.admin")) {
                 continue;
             }
-            admin.spigot().sendMessage(
-                    new TextComponent(plugin.prefix() + "§e新举报！编号：§f" + report.getId() + " §e被举报人："),
+            MessageUtils.sendMessage(admin,
+                    new TextComponent(plugin.getMessagePrefix() + "§e新举报！编号：§f" + report.getId() + " §e被举报人："),
                     targetComponent,
                     new TextComponent(" §e举报人："),
                     reporterComponent,
@@ -379,8 +382,8 @@ public class ReportManager {
         BanEntry banEntry = null;
         BanIpEntry banIpEntry = null;
         DatabaseManager.WriteResult writeResult;
-        if (IpMatcher.isValidIpOrCidrOrWildcard(entry.getTarget())) {
-            String normalized = IpMatcher.normalizeIpOrCidr(entry.getTarget());
+        if (IpPatternMatcher.isValidIpOrCidrOrWildcard(entry.getTarget())) {
+            String normalized = IpPatternMatcher.normalizeIpOrCidr(entry.getTarget());
             if (normalized == null) {
                 plugin.getLogger().warning("举报目标形似 IP 但无法规范化: " + entry.getTarget());
                 return BanManager.BanMutationResult.DATABASE_ERROR;
@@ -410,7 +413,7 @@ public class ReportManager {
         Player reporterPlayer = Bukkit.getPlayer(entry.getReporter());
         if (reporterPlayer != null) {
             long durationMillis = endTime == Long.MAX_VALUE ? Long.MAX_VALUE : endTime - System.currentTimeMillis();
-            Utils.sendMessage(reporterPlayer, plugin.getModelManager().getCurrentModel().onReportBan(entry.getTarget(), TimeUtils.formatDuration(durationMillis)));
+            MessageUtils.sendMessage(reporterPlayer, plugin.getModelManager().getCurrentModel().formatReportBan(entry.getTarget(), TimeFormats.formatDuration(durationMillis)));
         }
         return BanManager.BanMutationResult.APPLIED;
     }

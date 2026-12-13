@@ -5,12 +5,13 @@ import org.bukkit.command.CommandSender;
 /**
  * 封禁人数广播服务。
  *
- * <p>核心的箱子菜单与 Web 面板通过它触发广播、读取自动广播开关；
- * 扩展不在时这两处入口直接隐藏/拒绝，核心不会因为功能被搬走而报错。
+ * <p>广播已回归核心并默认可用；核心的箱子菜单与 Web 面板通过它触发广播、
+ * 读取自动广播开关。若将来由扩展接管广播，同一个钩子接口仍然适用，
+ * 调用方不需要改代码。
  */
 public interface BroadcastService {
 
-    /** 自动广播是否开启（对应扩展配置的 {@code auto-broadcast}）。 */
+    /** 自动广播是否开启（对应 broadcast.yml 的 {@code opensendtime}）。 */
     boolean isEnabled();
 
     void setEnabled(boolean enabled);

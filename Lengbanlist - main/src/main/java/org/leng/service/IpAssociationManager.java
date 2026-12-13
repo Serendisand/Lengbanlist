@@ -2,8 +2,8 @@ package org.leng.service;
 
 import org.bukkit.entity.Player;
 import org.leng.Lengbanlist;
-import org.leng.net.DownloadService;
-import org.leng.net.DownloadSettings;
+import org.leng.network.HttpDownloader;
+import org.leng.network.DownloadOptions;
 
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -17,11 +17,11 @@ import java.util.concurrent.ConcurrentHashMap;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 
-public class IpAssociationManager {
+public class IpAssociationManager implements AutoCloseable {
     private static final java.util.regex.Pattern IP_LITERAL =
             java.util.regex.Pattern.compile("[0-9A-Fa-f:.]{2,45}");
-    private static final DownloadSettings VPN_SETTINGS =
-            new DownloadSettings(3000, 3000, "Lengbanlist-VPNCheck/1.0", true);
+    private static final DownloadOptions VPN_SETTINGS =
+            new DownloadOptions(3000, 3000, "Lengbanlist-VPNCheck/1.0", true);
 
     /** 同一 IP 的 VPN 查询结果缓存 10 分钟；查询失败只缓存 1 分钟，避免狂刷外部接口。 */
     private static final long VPN_CACHE_TTL_MS = 10 * 60 * 1000L;
@@ -32,18 +32,28 @@ public class IpAssociationManager {
 
     private final Lengbanlist plugin;
     private final Map<String, VpnResult> vpnCache = new ConcurrentHashMap<>();
-    private volatile DownloadService vpnClient;
+    private volatile HttpDownloader vpnClient;
 
     public IpAssociationManager(Lengbanlist plugin) {
         this.plugin = plugin;
     }
 
-    private DownloadService vpnClient() {
-        DownloadService local = vpnClient;
+    /** 停服时释放 VPN 查询客户端。 */
+    @Override
+    public void close() {
+        HttpDownloader local = vpnClient;
+        vpnClient = null;
+        if (local != null) {
+            local.close();
+        }
+    }
+
+    private HttpDownloader vpnClient() {
+        HttpDownloader local = vpnClient;
         if (local == null) {
             synchronized (this) {
                 if (vpnClient == null) {
-                    vpnClient = new DownloadService(VPN_SETTINGS);
+                    vpnClient = new HttpDownloader(VPN_SETTINGS);
                 }
                 local = vpnClient;
             }
@@ -203,6 +213,6 @@ public class IpAssociationManager {
     }
 
     public static boolean isRealIp(String ip) {
-        return org.leng.service.PlayerIpService.isRealIP(ip);
+        return org.leng.service.PlayerIpHistoryService.isPublicIp(ip);
     }
 }

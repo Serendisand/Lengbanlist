@@ -8,9 +8,10 @@ import org.bukkit.event.player.AsyncPlayerChatEvent;
 import org.bukkit.event.player.PlayerQuitEvent;
 import org.leng.Lengbanlist;
 import org.leng.object.MuteEntry;
-import org.leng.util.SchedulerUtils;
-import org.leng.util.TimeUtils;
-import org.leng.util.Utils;
+import org.leng.util.CommandTextUtils;
+import org.leng.util.MessageUtils;
+import org.leng.util.ServerScheduler;
+import org.leng.util.TimeFormats;
 
 import java.util.Locale;
 import java.util.Map;
@@ -60,7 +61,7 @@ public class ChatListener implements Listener {
             }
             cached = new FilterConfig(
                     alternation.length() == 0 ? null : Pattern.compile(alternation.toString()),
-                    plugin.getChatConfig().getInt("mute-threshold", 3));
+                    Math.max(1, plugin.getChatConfig().getInt("mute-threshold", 3)));
             filterConfig = cached;
         }
         return cached;
@@ -73,19 +74,19 @@ public class ChatListener implements Listener {
         if (player.hasMetadata("lengbanlist-action")) {
             event.setCancelled(true);
             String wizardMessage = event.getMessage();
-            SchedulerUtils.runTask(plugin, player, () -> plugin.getWizardManager().handle(player, wizardMessage));
+            ServerScheduler.runTask(plugin, player, () -> plugin.getChatWizardManager().handleChatInput(player, wizardMessage));
             return;
         }
 
         String message = event.getMessage();
 
-        if (plugin.isFeatureActive("mute") && plugin.getMuteManager().isPlayerMuted(player)) {
+        if (plugin.isFeatureAvailable("mute") && plugin.getMuteManager().isPlayerMuted(player)) {
             event.setCancelled(true);
-            player.sendMessage(plugin.prefix() + "§c你不准说话喵！");
+            player.sendMessage(plugin.getMessagePrefix() + "§c你不准说话喵！");
             return;
         }
 
-        if (!plugin.isFeatureEnabled("chat-filter")) {
+        if (!plugin.isFeatureSwitchOn("chat-filter")) {
             return;
         }
 
@@ -115,10 +116,10 @@ public class ChatListener implements Listener {
             final String muteReason;
             if (triggerMute) {
                 switch (violations - muteThreshold + 3) {
-                    case 3: muteDurationMillis = TimeUtils.hoursToMillis(1); break;
-                    case 4: muteDurationMillis = TimeUtils.hoursToMillis(12); break;
-                    case 5: muteDurationMillis = TimeUtils.daysToMillis(1); break;
-                    default: muteDurationMillis = TimeUtils.daysToMillis(7); break;
+                    case 3: muteDurationMillis = TimeFormats.hoursToMillis(1); break;
+                    case 4: muteDurationMillis = TimeFormats.hoursToMillis(12); break;
+                    case 5: muteDurationMillis = TimeFormats.daysToMillis(1); break;
+                    default: muteDurationMillis = TimeFormats.daysToMillis(7); break;
                 }
                 muteReason = "多次使用违禁词（第 " + violations + " 次触发）";
                 badWordCount.remove(player.getName());
@@ -127,14 +128,20 @@ public class ChatListener implements Listener {
                 muteReason = null;
             }
 
-            player.sendMessage(plugin.prefix() + "§c警告：你的消息中包含违禁词，已被替换为「喵」。");
+            player.sendMessage(plugin.getMessagePrefix() + "§c警告：你的消息中包含违禁词，已被替换为「喵」。");
             // 禁言写入、警告写入和自动封禁检查都要在主线程做；聊天事件本身是异步的。
-            SchedulerUtils.runTask(plugin, player, () -> {
+            ServerScheduler.runTask(plugin, player, () -> {
                 if (triggerMute) {
-                    plugin.getMuteManager().mutePlayer(new MuteEntry(player.getName(), "System",
-                            TimeUtils.calculateEndTime(muteDurationMillis), muteReason));
-                    player.sendMessage(plugin.prefix() + "§c你因多次使用违禁词被自动禁言 "
-                            + TimeUtils.formatDuration(muteDurationMillis) + "！");
+                    long muteEnd = TimeFormats.calculateEndTime(muteDurationMillis);
+                    Long existingEnd = plugin.getMuteManager().getActiveMuteEndTime(player.getName());
+                    // 自动禁言只能加长，不能把管理员已经设置的更长禁言（含永久）缩短。
+                    if (existingEnd == null
+                            || (existingEnd != Long.MAX_VALUE && muteEnd > existingEnd)) {
+                        plugin.getMuteManager().mutePlayer(new MuteEntry(player.getName(), "System",
+                                muteEnd, muteReason));
+                        player.sendMessage(plugin.getMessagePrefix() + "§c你因多次使用违禁词被自动禁言 "
+                                + TimeFormats.formatDuration(muteDurationMillis) + "！");
+                    }
                 }
                 plugin.getWarnManager().warnPlayer(player.getName(), "System", "使用违禁词");
             });
@@ -142,12 +149,12 @@ public class ChatListener implements Listener {
 
         if (!containsBadWord && MEOW_REPEAT.matcher(message).find()) {
             String pendingId = rememberPendingChat(player.getName(), message);
-            SchedulerUtils.runTask(plugin, () -> {
+            ServerScheduler.runTask(plugin, () -> {
                 for (Player admin : Bukkit.getOnlinePlayers()) {
                     if (admin.isOp()) {
-                        Utils.sendMessage(admin,
-                                Utils.clickableText("【正常】", "/allowmsg " + player.getName() + " " + pendingId),
-                                Utils.clickableText("【违规】", "/warnmsg " + player.getName() + " " + pendingId)
+                        MessageUtils.sendMessage(admin,
+                                CommandTextUtils.createCommandButton("【正常】", "/allowmsg " + player.getName() + " " + pendingId),
+                                CommandTextUtils.createCommandButton("【违规】", "/warnmsg " + player.getName() + " " + pendingId)
                         );
                     }
                 }

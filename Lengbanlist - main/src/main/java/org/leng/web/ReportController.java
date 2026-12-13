@@ -14,7 +14,7 @@ import java.util.List;
 
 public class ReportController extends WebController {
 
-    public ReportController(Lengbanlist plugin, AuthManager authManager) {
+    public ReportController(Lengbanlist plugin, WebAuthManager authManager) {
         super(plugin, authManager);
     }
 

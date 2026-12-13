@@ -21,6 +21,7 @@ import java.util.List;
 import java.util.logging.Logger;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
@@ -65,6 +66,16 @@ class WarnManagerLbacTest {
     }
 
     @Test
+    void degradedWarnCacheDoesNotTriggerAutomaticUnban() {
+        when(db.isWarnCacheDegraded("1.2.3.4")).thenReturn(true);
+        when(db.getWarnings("1.2.3.4", false)).thenReturn(List.of());
+
+        manager.checkUnbanIfNecessary("1.2.3.4");
+
+        verify(banManager, never()).tryUnbanIp(anyString(), anyString(), anyBoolean());
+    }
+
+    @Test
     void liftsLbacIpBanWhenWarningsBelowThreshold() {
         when(db.getWarnings("1.2.3.4", false)).thenReturn(List.of());
         BanIpEntry auto = new BanIpEntry("1.2.3.4", WarnManager.AUTO_STAFF,
@@ -79,9 +90,19 @@ class WarnManagerLbacTest {
     }
 
     @Test
+    void warnPlayer_skipsAuditAndAutoBanWhenWriteFails() {
+        when(db.upsertWarning(any(WarnEntry.class))).thenReturn(false);
+
+        assertFalse(manager.warnPlayer("Steve", "Admin", "cheat"));
+
+        verify(plugin, never()).getAuditManager();
+        verify(banManager, never()).tryBanPlayer(any(BanEntry.class));
+    }
+
+    @Test
     void autoBansAtThresholdAndMarksTrigger() {
         long now = System.currentTimeMillis();
-        when(plugin.isFeatureEnabled("offline-warn")).thenReturn(false);
+        when(plugin.isFeatureSwitchOn("offline-warn")).thenReturn(false);
         when(plugin.getAuditManager()).thenReturn(audit);
         when(db.upsertWarning(any(WarnEntry.class))).thenReturn(true);
         when(db.getWarnings("Steve", false)).thenReturn(List.of(

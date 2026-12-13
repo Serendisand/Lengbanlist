@@ -38,6 +38,8 @@ features:
   # --- 玩家体验 ---
   model: true          # 角色模型切换（/lban model）
   chest-ui: true       # 箱子 GUI 界面（/lban open、/report、/admin）
+  # --- 广播 ---
+  broadcast: true      # 广播封禁人数（/lban a、/lban toggle、Web 面板触发）
 
   # --- 聊天与过滤 ---
   chat-filter: true    # 违禁词过滤、自动禁言、可疑消息标记
@@ -95,6 +97,12 @@ download:
 # ---------- 更新检查 ----------
 update-check:
   enabled: true          # 是否开启更新检查（连接参数与镜像见上面的 download 段）
+  notify: true           # OP 进服时是否弹出三行更新提示（文案在模型文件的 messages.update-notice）
+
+# ---------- 封禁提示屏 ----------
+# 被处罚玩家看到的踢出提示；具体文案在模型文件的 messages.ban-screen，
+# 每个角色模型可以整段覆写。
+ban-screen: true
 
 # ---------- 冻结（freeze） ----------
 # 被冻结的玩家无法移动/破坏/放置/交互/丢弃物品/使用命令/传送，只能由管理员手动解冻。

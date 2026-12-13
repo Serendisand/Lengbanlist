@@ -10,8 +10,8 @@ import org.leng.Lengbanlist;
 import org.leng.object.BanEntry;
 import org.leng.object.MuteEntry;
 import org.leng.object.WarnEntry;
-import org.leng.util.IpMatcher;
-import org.leng.util.TimeUtils;
+import org.leng.util.IpPatternMatcher;
+import org.leng.util.TimeFormats;
 
 import java.io.IOException;
 import java.util.HashMap;
@@ -21,7 +21,7 @@ import java.util.concurrent.atomic.AtomicReference;
 
 public class PlayerController extends WebController {
 
-    public PlayerController(Lengbanlist plugin, AuthManager authManager) {
+    public PlayerController(Lengbanlist plugin, WebAuthManager authManager) {
         super(plugin, authManager);
     }
 
@@ -48,14 +48,14 @@ public class PlayerController extends WebController {
             }
             query = query.trim();
             // 历史表里存的是规范化后的地址（IPv6 为 8 段小写），查询前先统一形态。
-            String normalizedQuery = IpMatcher.normalizeIpOrCidr(query);
+            String normalizedQuery = IpPatternMatcher.normalizeIpOrCidr(query);
             if (normalizedQuery != null) {
                 query = normalizedQuery;
             }
 
             JsonObject result = new JsonObject();
             result.addProperty("query", query);
-            if (IpMatcher.looksLikeIp(query)) {
+            if (IpPatternMatcher.looksLikeIp(query)) {
                 result.addProperty("type", "ip");
                 JsonArray players = new JsonArray();
                 for (String name : plugin.getDatabaseManager().getPlayersByIpFromHistory(query)) {
@@ -79,8 +79,8 @@ public class PlayerController extends WebController {
                     }
                     JsonObject o = new JsonObject();
                     o.addProperty("ip", row[0]);
-                    o.addProperty("first_seen", TimeUtils.timestampToReadable(parseLongSafe(row[1])));
-                    o.addProperty("last_seen", TimeUtils.timestampToReadable(parseLongSafe(row[2])));
+                    o.addProperty("first_seen", TimeFormats.formatTimestamp(parseLongSafe(row[1])));
+                    o.addProperty("last_seen", TimeFormats.formatTimestamp(parseLongSafe(row[2])));
                     ips.add(o);
                 }
                 result.add("ips", ips);
@@ -141,6 +141,10 @@ public class PlayerController extends WebController {
         try {
             JsonObject json = JsonParser.parseString(WebResponse.readBody(exchange)).getAsJsonObject();
             String target = json.get("target").getAsString();
+            if (target == null || target.isBlank()) {
+                WebResponse.sendError(exchange, 400, "target 不能为空");
+                return;
+            }
             String reason = json.has("reason") ? json.get("reason").getAsString() : "管理员操作";
             final String finalReason = reason;
             AtomicReference<String> outcome = new AtomicReference<>("ok");
@@ -152,7 +156,7 @@ public class PlayerController extends WebController {
                     outcome.set("404");
                     return;
                 }
-                if (!plugin.getPunishmentGate().canPunish(plugin.getPunishmentGate().webOperatorWeight(), target)) {
+                if (!plugin.getPunishmentGate().canPunish(plugin.getPunishmentGate().getWebOperatorPriority(), target)) {
                     outcome.set("403");
                     return;
                 }
@@ -211,8 +215,8 @@ public class PlayerController extends WebController {
                 o.addProperty("reason", b.reason());
                 o.addProperty("active", b.active());
                 Long banStart = banStarts.get(b.time());
-                o.addProperty("duration", TimeUtils.formatIssuedDuration(banStart == null ? 0L : banStart, b.time()));
-                o.addProperty("remaining", TimeUtils.formatRemaining(b.time()));
+                o.addProperty("duration", TimeFormats.formatDurationBetween(banStart == null ? 0L : banStart, b.time()));
+                o.addProperty("remaining", TimeFormats.formatRemainingTime(b.time()));
                 banArr.add(o);
             }
             JsonArray muteArr = new JsonArray();
@@ -222,8 +226,8 @@ public class PlayerController extends WebController {
                 o.addProperty("reason", m.reason());
                 o.addProperty("end_time", m.time());
                 Long muteStart = muteStarts.get(m.time());
-                o.addProperty("duration", TimeUtils.formatIssuedDuration(muteStart == null ? 0L : muteStart, m.time()));
-                o.addProperty("remaining", TimeUtils.formatRemaining(m.time()));
+                o.addProperty("duration", TimeFormats.formatDurationBetween(muteStart == null ? 0L : muteStart, m.time()));
+                o.addProperty("remaining", TimeFormats.formatRemainingTime(m.time()));
                 o.addProperty("active", m.time() > System.currentTimeMillis());
                 muteArr.add(o);
             }

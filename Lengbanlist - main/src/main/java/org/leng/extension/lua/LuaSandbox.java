@@ -93,7 +93,7 @@ public final class LuaSandbox {
         this.globals = built;
     }
 
-    public Globals globals() {
+    public Globals getGlobals() {
         return globals;
     }
 

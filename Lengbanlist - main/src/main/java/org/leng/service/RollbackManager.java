@@ -5,7 +5,7 @@ import org.leng.object.AuditEntry;
 import org.leng.object.BanEntry;
 import org.leng.object.BanIpEntry;
 import org.leng.object.MuteEntry;
-import org.leng.util.TimeUtils;
+import org.leng.util.TimeFormats;
 
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -15,8 +15,8 @@ import java.util.Locale;
 
 public class RollbackManager {
 
-    public static final long DEFAULT_BAN_MILLIS = TimeUtils.daysToMillis(30);
-    public static final long DEFAULT_MUTE_MILLIS = TimeUtils.daysToMillis(7);
+    public static final long DEFAULT_BAN_MILLIS = TimeFormats.daysToMillis(30);
+    public static final long DEFAULT_MUTE_MILLIS = TimeFormats.daysToMillis(7);
 
     private final Lengbanlist plugin;
 
@@ -101,11 +101,11 @@ public class RollbackManager {
                         break;
                     case "解封":
                         ok = rollbackUnban(target, rollbackActor);
-                        detail = "§a回滚解封：重新封禁 " + target + "（" + TimeUtils.formatDuration(DEFAULT_BAN_MILLIS) + "）";
+                        detail = "§a回滚解封：重新封禁 " + target + "（" + TimeFormats.formatDuration(DEFAULT_BAN_MILLIS) + "）";
                         break;
                     case "解封IP":
                         ok = rollbackUnbanIp(target, rollbackActor);
-                        detail = "§a回滚解封IP：重新封禁 " + target + "（" + TimeUtils.formatDuration(DEFAULT_BAN_MILLIS) + "）";
+                        detail = "§a回滚解封IP：重新封禁 " + target + "（" + TimeFormats.formatDuration(DEFAULT_BAN_MILLIS) + "）";
                         break;
                     case "禁言":
                         ok = rollbackMute(target, rollbackActor);
@@ -113,7 +113,7 @@ public class RollbackManager {
                         break;
                     case "解除禁言":
                         ok = rollbackUnmute(target, rollbackActor);
-                        detail = "§a回滚解除禁言：重新禁言 " + target + "（" + TimeUtils.formatDuration(DEFAULT_MUTE_MILLIS) + "）";
+                        detail = "§a回滚解除禁言：重新禁言 " + target + "（" + TimeFormats.formatDuration(DEFAULT_MUTE_MILLIS) + "）";
                         break;
                     case "警告":
                         ok = rollbackWarn(log, target, fromMillis, toMillis);
@@ -213,16 +213,21 @@ public class RollbackManager {
         if (plugin.getBanManager().isPlayerBanned(target)) {
             return false;
         }
-        long endTime = TimeUtils.calculateEndTime(DEFAULT_BAN_MILLIS);
+        org.leng.object.PlayerIdentity identity = plugin.getIdentityResolver().resolve(target);
+        if (identity.hasUuid() && plugin.getBanManager().isPlayerBannedByUuid(identity.uuid())) {
+            return false;
+        }
+        long endTime = TimeFormats.calculateEndTime(DEFAULT_BAN_MILLIS);
         return plugin.getBanManager().tryBanPlayer(
                 new BanEntry(target, actor, endTime, "管理员操作回滚（原解封）", false), true).isApplied();
     }
 
     private boolean rollbackUnbanIp(String target, String actor) {
-        if (plugin.getBanManager().isIpBanned(target)) {
+        if (plugin.getBanManager().isIpBanned(target)
+                || plugin.getBanManager().isIpBannedByCidr(target)) {
             return false;
         }
-        long endTime = TimeUtils.calculateEndTime(DEFAULT_BAN_MILLIS);
+        long endTime = TimeFormats.calculateEndTime(DEFAULT_BAN_MILLIS);
         BanManager.BanMutationResult result = plugin.getBanManager().tryBanIp(
                 new BanIpEntry(target, actor, endTime, "管理员操作回滚（原解封IP）", false), true);
         if (result == BanManager.BanMutationResult.REJECTED_PRIVATE_OR_RESERVED_IP) {
@@ -243,7 +248,7 @@ public class RollbackManager {
         if (plugin.getMuteManager().isPlayerMuted(target)) {
             return false;
         }
-        long endTime = TimeUtils.calculateEndTime(DEFAULT_MUTE_MILLIS);
+        long endTime = TimeFormats.calculateEndTime(DEFAULT_MUTE_MILLIS);
         Long applied = plugin.getMuteManager().mutePlayer(new MuteEntry(target, actor, endTime, "管理员操作回滚（原解除禁言）"));
         return applied != null;
     }

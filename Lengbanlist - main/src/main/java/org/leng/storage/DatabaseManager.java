@@ -68,7 +68,7 @@ public class DatabaseManager {
 
     private final Lengbanlist plugin;
     private HikariDataSource dataSource;
-    private DatabaseDialect dialect = DatabaseDialect.SQLITE;
+    private SqlDialect dialect = SqlDialect.SQLITE;
     private boolean auditTailEnsured;
 
     private boolean sqliteAutoVacuumPending;
@@ -104,13 +104,13 @@ public class DatabaseManager {
             plugin.getLogger().warning("database.type: yml 已废弃，将自动使用 sqlite 并迁移旧 YAML 数据。");
             type = "sqlite";
         }
-        DatabaseDialect parsed = DatabaseDialect.parse(type);
+        SqlDialect parsed = SqlDialect.parse(type);
         if (parsed == null) {
             throw new SQLException("未知 database.type: " + type + "（可选 sqlite / mysql / mariadb / postgresql）");
         }
         dialect = parsed;
 
-        if (dialect == DatabaseDialect.SQLITE) {
+        if (dialect == SqlDialect.SQLITE) {
             initializeSqlite();
         } else {
             initializeNetwork();
@@ -164,7 +164,7 @@ public class DatabaseManager {
         config.setMinimumIdle(1);
 
         config.setPoolName(dialect.poolName());
-        if (dialect == DatabaseDialect.POSTGRESQL) {
+        if (dialect == SqlDialect.POSTGRESQL) {
             config.addDataSourceProperty("ApplicationName", "Lengbanlist");
         }
         dataSource = new HikariDataSource(config);
@@ -195,7 +195,7 @@ public class DatabaseManager {
     }
 
     private String defaultUsername() {
-        return dialect == DatabaseDialect.POSTGRESQL ? "postgres" : "root";
+        return dialect == SqlDialect.POSTGRESQL ? "postgres" : "root";
     }
 
     private String connectionSetting(String key, String fallback) {
@@ -204,7 +204,7 @@ public class DatabaseManager {
         if (value != null && !value.trim().isEmpty()) {
             return value.trim();
         }
-        if (dialect == DatabaseDialect.MARIADB) {
+        if (dialect == SqlDialect.MARIADB) {
             String mysqlValue = plugin.getStorageConfig().getString("database.mysql." + key, fallback);
             return mysqlValue == null || mysqlValue.trim().isEmpty() ? fallback : mysqlValue.trim();
         }
@@ -216,7 +216,7 @@ public class DatabaseManager {
         if (plugin.getStorageConfig().contains(path)) {
             return plugin.getStorageConfig().getInt(path, fallback);
         }
-        if (dialect == DatabaseDialect.MARIADB) {
+        if (dialect == SqlDialect.MARIADB) {
             return plugin.getStorageConfig().getInt("database.mysql." + key, fallback);
         }
         return fallback;
@@ -265,6 +265,16 @@ public class DatabaseManager {
         warnCache.invalidate(player);
     }
 
+    /** 警告缓存是否处于数据库故障降级状态；自动解封之类的破坏性决定应据此暂停。 */
+    public boolean isWarnCacheDegraded() {
+        return warnCache.isDegraded();
+    }
+
+    /** 指定玩家的警告读取是否刚刚失败过。 */
+    public boolean isWarnCacheDegraded(String player) {
+        return warnCache.isDegraded(player);
+    }
+
     public Connection getConnection() throws SQLException {
         return dataSource.getConnection();
     }
@@ -283,14 +293,14 @@ public class DatabaseManager {
     }
 
     public boolean isSqlite() {
-        return dialect == DatabaseDialect.SQLITE;
+        return dialect == SqlDialect.SQLITE;
     }
 
     public boolean isNetworkDatabase() {
         return dialect.isNetwork();
     }
 
-    DatabaseDialect getDialect() {
+    SqlDialect getDialect() {
         return dialect;
     }
 
@@ -385,9 +395,9 @@ public class DatabaseManager {
 
         String currentVersion = getMeta("schema.version");
 
-        SchemaMigrations.runAll(this, currentVersion);
+        DatabaseSchemaMigrator.runAll(this, currentVersion);
         if (currentVersion == null) {
-            setMeta("schema.version", String.valueOf(SchemaMigrations.CURRENT_VERSION));
+            setMeta("schema.version", String.valueOf(DatabaseSchemaMigrator.CURRENT_VERSION));
         }
     }
 
@@ -973,9 +983,13 @@ public class DatabaseManager {
         return applied;
     }
 
-    public void deleteMute(String target) {
-        executeUpdate("DELETE FROM mutes WHERE LOWER(target) = LOWER(?)", target);
-        publishSyncEvent(SyncEvent.SCOPE_MUTE, target, SyncEvent.ACTION_REMOVE);
+    public boolean deleteMute(String target) {
+        int updated = executeUpdateAffected("DELETE FROM mutes WHERE LOWER(target) = LOWER(?)", target);
+        if (updated >= 0) {
+            publishSyncEvent(SyncEvent.SCOPE_MUTE, target, SyncEvent.ACTION_REMOVE);
+            return true;
+        }
+        return false;
     }
 
     public void deleteMuteIfExpiresAt(String target, long endTime) {
@@ -993,12 +1007,21 @@ public class DatabaseManager {
         return saved;
     }
 
+    /**
+     * 删除冻结记录。
+     *
+     * @return {@code true} 数据库执行成功（记录可能本来就不存在）；
+     *         {@code false} 只表示 SQL 执行失败，调用方不能当成功处理
+     */
     public boolean deleteFreeze(String target) {
-        boolean removed = executeUpdateAffected("DELETE FROM freezes WHERE LOWER(target) = LOWER(?)", target) > 0;
-        if (removed) {
+        int updated = executeUpdateAffected("DELETE FROM freezes WHERE LOWER(target) = LOWER(?)", target);
+        if (updated < 0) {
+            return false;
+        }
+        if (updated > 0) {
             publishSyncEvent(SyncEvent.SCOPE_FREEZE, target, SyncEvent.ACTION_REMOVE);
         }
-        return removed;
+        return true;
     }
 
     public int deleteAllFreezes() {
@@ -1219,10 +1242,10 @@ public class DatabaseManager {
                 resolvedUuid(entry.target())) > 0;
     }
 
-    public void deleteReportBan(String target) {
+    public boolean deleteReportBan(String target) {
         List<Object> args = new ArrayList<>();
         String where = identityPredicate("target", "uuid", identityResolver.resolve(target), args);
-        executeUpdate("DELETE FROM report_bans WHERE " + where, args.toArray());
+        return executeUpdateAffected("DELETE FROM report_bans WHERE " + where, args.toArray()) > 0;
     }
 
     public ReportBanEntry getReportBan(String target) {
@@ -1240,15 +1263,15 @@ public class DatabaseManager {
     private static final String APPEAL_SELECT =
             "SELECT id, ban_id, target, uuid, contact, reason, status, created_at, handled_by, handled_at, response, ticket, notified FROM appeals ";
 
-    public void upsertAppeal(AppealEntry entry) {
-        executeUpdate(upsertSql("appeals", "id",
+    public boolean upsertAppeal(AppealEntry entry) {
+        return executeUpdateAffected(upsertSql("appeals", "id",
                 new String[]{"id", "ban_id", "target", "uuid", "contact", "reason", "status", "created_at",
                         "handled_by", "handled_at", "response", "ticket", "notified"},
                 new String[]{"ban_id", "target", "uuid", "contact", "reason", "status", "handled_by",
                         "handled_at", "response", "ticket", "notified"}),
                 entry.id(), entry.banId(), entry.target(), entry.uuid(), entry.contact(), entry.reason(),
                 entry.status(), entry.createdAt(), entry.handledBy(), entry.handledAt(), entry.response(),
-                entry.ticket(), entry.notified());
+                entry.ticket(), entry.notified()) > 0;
     }
 
     public AppealEntry getAppeal(String id) {
@@ -1841,7 +1864,7 @@ public class DatabaseManager {
     }
 
     private boolean columnExists(String table, String column) throws SQLException {
-        if (dialect == DatabaseDialect.SQLITE) {
+        if (dialect == SqlDialect.SQLITE) {
             return sqliteColumnsOf(table).contains(column.toLowerCase(Locale.ROOT));
         }
         return catalogHas(dialect.columnExistsSql(), table, column);
@@ -1884,7 +1907,7 @@ public class DatabaseManager {
     }
 
     private boolean indexExists(String table, String index) throws SQLException {
-        if (dialect == DatabaseDialect.SQLITE) {
+        if (dialect == SqlDialect.SQLITE) {
             return sqliteIndexesOf(table).contains(index.toLowerCase(Locale.ROOT));
         }
         return catalogHas(dialect.indexExistsSql(), table, index);
@@ -2019,8 +2042,8 @@ public class DatabaseManager {
 
     private void logSql(SQLException e) {
         plugin.getLogger().warning("数据库操作失败：" + e.getMessage()
-                + "（详细堆栈见 " + org.leng.util.ErrorLog.fileName(plugin) + "）");
-        org.leng.util.ErrorLog.record(plugin, "数据库操作失败", e);
+                + "（详细堆栈见 " + org.leng.util.ErrorReporter.fileName(plugin) + "）");
+        org.leng.util.ErrorReporter.record(plugin, "数据库操作失败", e);
     }
 
 }

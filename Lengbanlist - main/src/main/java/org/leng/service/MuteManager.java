@@ -3,8 +3,8 @@ package org.leng.service;
 import org.leng.Lengbanlist;
 import org.leng.object.MuteEntry;
 import org.leng.object.PlayerIdentity;
-import org.leng.util.IpMatcher;
-import org.leng.util.SchedulerUtils;
+import org.leng.util.IpPatternMatcher;
+import org.leng.util.ServerScheduler;
 
 import java.sql.SQLException;
 import java.util.ArrayList;
@@ -61,7 +61,7 @@ public class MuteManager {
                 }
                 mutationGeneration++;
                 plugin.getAuditManager().log("修改禁言", muteEntry.getStaff(), muteEntry.getTarget(), muteEntry.getReason());
-                SchedulerUtils.runSync(plugin, () -> org.bukkit.Bukkit.getPluginManager()
+                ServerScheduler.runSync(plugin, () -> org.bukkit.Bukkit.getPluginManager()
                         .callEvent(new org.leng.api.events.LengbanlistMuteEvent(muteEntry)));
                 return muteEntry.getTime();
             }
@@ -73,7 +73,7 @@ public class MuteManager {
             }
             mutationGeneration++;
             plugin.getAuditManager().log("禁言", muteEntry.getStaff(), muteEntry.getTarget(), muteEntry.getReason());
-            SchedulerUtils.runSync(plugin, () -> org.bukkit.Bukkit.getPluginManager()
+            ServerScheduler.runSync(plugin, () -> org.bukkit.Bukkit.getPluginManager()
                     .callEvent(new org.leng.api.events.LengbanlistMuteEvent(muteEntry)));
             return muteEntry.getTime();
         }
@@ -91,7 +91,7 @@ public class MuteManager {
             mutationGeneration++;
             return null;
         }
-        if (IpMatcher.isIp(target) && hasEquivalentIpMute(target)) {
+        if (IpPatternMatcher.isIp(target) && hasEquivalentIpMute(target)) {
             return Long.MAX_VALUE;
         }
         MuteEntry entry = db.getMute(identityOf(target));
@@ -105,14 +105,16 @@ public class MuteManager {
         return null;
     }
 
-    public void unmutePlayer(String target) {
-        unmutePlayer(target, null);
+    public boolean unmutePlayer(String target) {
+        return unmutePlayer(target, null);
     }
 
-    public void unmutePlayer(String target, String actor) {
+    /** @return 数据库删除是否成功；失败时缓存保留，禁言仍然有效 */
+    public boolean unmutePlayer(String target, String actor) {
         synchronized (muteLock) {
             List<String> storedTargets = storedTargetsFor(target);
             boolean wasMuted = false;
+            boolean anyDeleted = false;
             for (String storedTarget : storedTargets) {
                 String cacheKey = storedTarget.toLowerCase(Locale.ROOT);
                 Long cached = muteCache.get(cacheKey);
@@ -124,18 +126,24 @@ public class MuteManager {
                         wasMuted = true;
                     }
                 }
+                if (!db.deleteMute(cacheKey)) {
+                    // 删除失败时保留缓存，宁可继续禁言也不能让记录在下次刷新后“复活”。
+                    org.leng.util.ErrorReporter.record(plugin, "解除禁言时删除数据库记录失败: " + cacheKey,
+                            "deleteMute returned false");
+                    continue;
+                }
+                anyDeleted = true;
                 muteCache.remove(cacheKey);
                 ipMuteCache.remove(storedTarget);
                 missCache.remove(cacheKey);
-
-                db.deleteMute(cacheKey);
             }
             mutationGeneration++;
-            if (wasMuted) {
+            if (wasMuted && anyDeleted) {
                 plugin.getAuditManager().log("解除禁言", actor, target, "");
-                SchedulerUtils.runSync(plugin, () -> org.bukkit.Bukkit.getPluginManager()
+                ServerScheduler.runSync(plugin, () -> org.bukkit.Bukkit.getPluginManager()
                         .callEvent(new org.leng.api.events.LengbanlistUnmuteEvent(target, actor == null ? "System" : actor)));
             }
+            return anyDeleted;
         }
     }
 
@@ -145,8 +153,7 @@ public class MuteManager {
                 return false;
             }
         }
-        unmutePlayer(target, actor);
-        return true;
+        return unmutePlayer(target, actor);
     }
 
     private boolean hasActiveMuteLocked(String target) {
@@ -179,7 +186,7 @@ public class MuteManager {
             }
             return reloaded;
         } catch (SQLException e) {
-            org.leng.util.ErrorLog.record(plugin, "刷新禁言缓存失败，将保留现有缓存", e);
+            org.leng.util.ErrorReporter.record(plugin, "刷新禁言缓存失败，将保留现有缓存", e);
             return false;
         }
     }
@@ -267,7 +274,7 @@ public class MuteManager {
             entry = db.getMuteOrThrow(identityOf(normalized));
         } catch (SQLException e) {
             // 查询失败不能当成“未禁言”缓存，否则数据库瞬断会放行被禁言玩家。
-            org.leng.util.ErrorLog.record(plugin, "查询禁言状态失败，本次不缓存未禁言结果", e);
+            org.leng.util.ErrorReporter.record(plugin, "查询禁言状态失败，本次不缓存未禁言结果", e);
             return null;
         }
         if (entry == null) {
@@ -321,7 +328,7 @@ public class MuteManager {
             entry = db.getMuteOrThrow(identityOf(normalized));
         } catch (SQLException e) {
             // 查询失败不能当成“未禁言”缓存，否则数据库瞬断会放行被禁言玩家。
-            org.leng.util.ErrorLog.record(plugin, "查询禁言状态失败，本次不缓存未禁言结果", e);
+            org.leng.util.ErrorReporter.record(plugin, "查询禁言状态失败，本次不缓存未禁言结果", e);
             return false;
         }
         if (entry == null) {
@@ -353,9 +360,9 @@ public class MuteManager {
             for (Map.Entry<String, Long> entry : ipMuteCache.entrySet()) {
                 String target = entry.getKey();
                 Long time = entry.getValue();
-                boolean matches = IpMatcher.isCidrLike(target)
-                        ? IpMatcher.cidrMatches(ip, target)
-                        : IpMatcher.sameIp(ip, target);
+                boolean matches = IpPatternMatcher.isCidrLike(target)
+                        ? IpPatternMatcher.cidrMatches(ip, target)
+                        : IpPatternMatcher.sameIp(ip, target);
                 if (matches) {
                     if (time == Long.MAX_VALUE || time > now) {
                         return true;
@@ -401,7 +408,7 @@ public class MuteManager {
     }
 
     private static boolean isIpTarget(String target) {
-        return IpMatcher.isIp(target) || IpMatcher.isCidrLike(target);
+        return IpPatternMatcher.isIp(target) || IpPatternMatcher.isCidrLike(target);
     }
 
     private boolean hasEquivalentIpMute(String target) {
@@ -409,7 +416,7 @@ public class MuteManager {
         for (Map.Entry<String, Long> entry : ipMuteCache.entrySet()) {
             String storedTarget = entry.getKey();
             Long time = entry.getValue();
-            if (!IpMatcher.sameIp(target, storedTarget)) {
+            if (!IpPatternMatcher.sameIp(target, storedTarget)) {
                 continue;
             }
             if (time == Long.MAX_VALUE || time > now) {
@@ -428,7 +435,7 @@ public class MuteManager {
             return PlayerIdentity.EMPTY;
         }
         String value = target.trim();
-        if (isIpTarget(value) || IpMatcher.looksLikeIp(value)) {
+        if (isIpTarget(value) || IpPatternMatcher.looksLikeIp(value)) {
             return PlayerIdentity.ofName(value);
         }
         return db.getIdentityResolver().resolve(value);
@@ -436,20 +443,20 @@ public class MuteManager {
 
     private List<String> storedTargetsFor(String target) {
         List<String> storedTargets = new ArrayList<>();
-        if (IpMatcher.isIp(target)) {
+        if (IpPatternMatcher.isIp(target)) {
             for (String storedTarget : ipMuteCache.keySet()) {
-                if (IpMatcher.sameIp(target, storedTarget)) {
+                if (IpPatternMatcher.sameIp(target, storedTarget)) {
                     storedTargets.add(storedTarget);
                 }
             }
-        } else if (IpMatcher.isCidrLike(target)) {
+        } else if (IpPatternMatcher.isCidrLike(target)) {
             for (String storedTarget : ipMuteCache.keySet()) {
                 boolean matches;
-                if (IpMatcher.isIp(storedTarget)) {
-                    matches = IpMatcher.cidrMatches(storedTarget, target);
-                } else if (IpMatcher.isCidrLike(storedTarget)) {
+                if (IpPatternMatcher.isIp(storedTarget)) {
+                    matches = IpPatternMatcher.cidrMatches(storedTarget, target);
+                } else if (IpPatternMatcher.isCidrLike(storedTarget)) {
                     String storedBase = storedTarget.substring(0, storedTarget.indexOf('/'));
-                    matches = IpMatcher.cidrMatches(storedBase, target);
+                    matches = IpPatternMatcher.cidrMatches(storedBase, target);
                 } else {
                     matches = false;
                 }

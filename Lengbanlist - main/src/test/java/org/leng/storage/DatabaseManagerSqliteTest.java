@@ -366,9 +366,9 @@ class DatabaseManagerSqliteTest {
         Long banStart = db.getActiveStartTimes("bans").get("alice");
         assertNotNull(banStart, "封禁必须记录起始时间，否则无法显示判罚时长");
         assertTrue(end - banStart > 3_500_000L && end - banStart <= 3_600_000L, "起始时间应接近写入时刻");
-        assertEquals("1小时", org.leng.util.TimeUtils.formatIssuedDuration(banStart, banStart + 3_600_000L));
-        assertEquals("未知", org.leng.util.TimeUtils.formatIssuedDuration(0L, end));
-        assertEquals("永久", org.leng.util.TimeUtils.formatIssuedDuration(banStart, Long.MAX_VALUE));
+        assertEquals("1小时", org.leng.util.TimeFormats.formatDurationBetween(banStart, banStart + 3_600_000L));
+        assertEquals("未知", org.leng.util.TimeFormats.formatDurationBetween(0L, end));
+        assertEquals("永久", org.leng.util.TimeFormats.formatDurationBetween(banStart, Long.MAX_VALUE));
 
         assertTrue(db.upsertMute(new MuteEntry("Bob", "staff", end, "刷屏")));
         Long muteStart = db.getActiveStartTimes("mutes").get("bob");

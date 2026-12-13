@@ -10,8 +10,9 @@ import org.leng.Lengbanlist;
 import org.leng.integration.ModelManager;
 import org.leng.listener.ChatListener;
 import org.leng.service.WarnManager;
-import org.leng.util.IpMatcher;
-import org.leng.util.Utils;
+import org.leng.util.CommandTextUtils;
+import org.leng.util.IpPatternMatcher;
+import org.leng.util.MessageUtils;
 import java.util.Arrays;
 import java.util.ArrayList;
 import java.util.List;
@@ -30,8 +31,8 @@ public final class WarnCommands {
         }
 
         public boolean execute(CommandSender sender, String s, String[] args) {
-            if (!plugin.isFeatureEnabled("warn")) {
-                plugin.sendFeatureDisabled(sender);
+            if (!plugin.isFeatureSwitchOn("warn")) {
+                plugin.sendFeatureDisabledMessage(sender);
                 return true;
             }
 
@@ -39,47 +40,50 @@ public final class WarnCommands {
             if (sender instanceof Player) {
                 Player player = (Player) sender;
                 if (!sender.isOp() && !player.hasPermission("lengbanlist.warn")) {
-                    Utils.sendMessage(sender, plugin.prefix() + "§c你没有权限使用此命令。");
+                    MessageUtils.sendMessage(sender, plugin.getMessagePrefix() + "§c你没有权限使用此命令。");
                     return false;
                 }
             }
 
 
-            CommandSupport.Args parsed = CommandSupport.parseSilent(args);
+            CommandArguments.Args parsed = CommandArguments.parseSilent(args);
             boolean silent = parsed.silent();
             args = parsed.values();
 
             if (args.length < 2) {
-                Utils.sendMessage(sender, plugin.prefix() + "§c用法错误喵: /warn [-s] <玩家名/IP> <原因>");
+                MessageUtils.sendMessage(sender, plugin.getMessagePrefix() + "§c用法错误喵: /warn [-s] <玩家名/IP> <原因>");
                 return false;
             }
 
             String target = args[0];
             String rawReason = String.join(" ", Arrays.copyOfRange(args, 1, args.length));
-            String reason = CommandSupport.presetReason(plugin, rawReason);
+            String reason = CommandArguments.presetReason(plugin, rawReason);
             WarnManager warnManager = plugin.getWarnManager();
 
 
-            boolean isIp = IpMatcher.looksLikeIp(target);
+            boolean isIp = IpPatternMatcher.looksLikeIp(target);
 
 
             if (!isIp && !plugin.getPunishmentGate().canPunish(sender, target)) {
-                Utils.sendMessage(sender, plugin.getModelManager().getCurrentModel().getImmunityDenied(target));
+                MessageUtils.sendMessage(sender, plugin.getModelManager().getCurrentModel().formatImmunityDenied(target));
                 return false;
             }
 
             if (isIp) {
-                if (!IpMatcher.isValidIpOrCidrOrWildcard(target)) {
-                    Utils.sendMessage(sender, plugin.prefix() + "§c无效的IP地址");
+                if (!IpPatternMatcher.isValidIpOrCidrOrWildcard(target)) {
+                    MessageUtils.sendMessage(sender, plugin.getMessagePrefix() + "§c无效的IP地址");
                     return false;
                 }
-                String normalized = IpMatcher.normalizeIpOrCidr(target);
+                String normalized = IpPatternMatcher.normalizeIpOrCidr(target);
                 if (normalized != null) target = normalized;
             }
 
-            warnManager.warnPlayer(target, Utils.getSenderName(sender), reason);
+            if (!warnManager.warnPlayer(target, CommandTextUtils.getSenderName(sender), reason)) {
+                MessageUtils.sendMessage(sender, plugin.getMessagePrefix() + "§c警告写入失败，请稍后再试。");
+                return true;
+            }
             if (!silent) {
-                Utils.sendMessage(sender, ModelManager.getInstance().getCurrentModel().addWarn(target, reason));
+                MessageUtils.sendMessage(sender, ModelManager.getInstance().getCurrentModel().formatWarnAdded(target, reason));
             }
             return true;
         }
@@ -123,36 +127,36 @@ public final class WarnCommands {
         }
 
         public boolean execute(CommandSender sender, String s, String[] args) {
-            if (!plugin.isFeatureEnabled("unwarn")) {
-                plugin.sendFeatureDisabled(sender);
+            if (!plugin.isFeatureSwitchOn("unwarn")) {
+                plugin.sendFeatureDisabledMessage(sender);
                 return true;
             }
 
             if (sender instanceof Player) {
                 Player player = (Player) sender;
                 if (!sender.isOp() && !player.hasPermission("lengbanlist.unwarn")) {
-                    Utils.sendMessage(sender, plugin.prefix() + "§c你没有权限使用此命令。");
+                    MessageUtils.sendMessage(sender, plugin.getMessagePrefix() + "§c你没有权限使用此命令。");
                     return false;
                 }
             }
 
-            CommandSupport.Args parsed = CommandSupport.parseSilent(args);
+            CommandArguments.Args parsed = CommandArguments.parseSilent(args);
             boolean silent = parsed.silent();
             args = parsed.values();
 
             if (args.length < 1) {
-                Utils.sendMessage(sender, plugin.prefix() + "§c用法错误喵: /unwarn [-s] <玩家名/IP> [警告ID]");
+                MessageUtils.sendMessage(sender, plugin.getMessagePrefix() + "§c用法错误喵: /unwarn [-s] <玩家名/IP> [警告ID]");
                 return false;
             }
 
             String target = args[0];
-            String normalized = IpMatcher.normalizeIpOrCidr(target);
+            String normalized = IpPatternMatcher.normalizeIpOrCidr(target);
             if (normalized != null) target = normalized;
             WarnManager warnManager = plugin.getWarnManager();
 
             List<WarnEntry> allWarnings = warnManager.getAllWarnings(target);
             if (allWarnings.isEmpty()) {
-                Utils.sendMessage(sender, plugin.prefix() + "§c玩家 " + target + " 没有警告记录。");
+                MessageUtils.sendMessage(sender, plugin.getMessagePrefix() + "§c玩家 " + target + " 没有警告记录。");
                 return false;
             }
 
@@ -161,33 +165,33 @@ public final class WarnCommands {
                 if (args.length > 1) {
                     int warnId = parseWarnId(args[1], allWarnings);
                     if (warnId == -1) {
-                        Utils.sendMessage(sender, plugin.prefix() + "§c警告ID无效");
+                        MessageUtils.sendMessage(sender, plugin.getMessagePrefix() + "§c警告ID无效");
                         return true;
                     }
                     if (allWarnings.get(warnId - 1).isRevoked()) {
-                        Utils.sendMessage(sender, plugin.prefix() + "§c警告 #" + warnId + " 已经被移除");
+                        MessageUtils.sendMessage(sender, plugin.getMessagePrefix() + "§c警告 #" + warnId + " 已经被移除");
                         return true;
                     }
                     if (!warnManager.unwarnPlayer(target, warnId, sender)) {
-                        Utils.sendMessage(sender, plugin.prefix() + "§c警告 #" + warnId + " 移除失败");
+                        MessageUtils.sendMessage(sender, plugin.getMessagePrefix() + "§c警告 #" + warnId + " 移除失败");
                         return true;
                     }
                     if (!silent) {
-                        Utils.sendMessage(sender, plugin.prefix() + "§a警告 #" + warnId + " 已移除");
+                        MessageUtils.sendMessage(sender, plugin.getMessagePrefix() + "§a警告 #" + warnId + " 已移除");
                     }
                 } else {
                     if (warnManager.unwarnAll(target, sender) == 0) {
-                        Utils.sendMessage(sender, plugin.prefix() + "§c玩家 " + target + " 没有可移除的警告。");
+                        MessageUtils.sendMessage(sender, plugin.getMessagePrefix() + "§c玩家 " + target + " 没有可移除的警告。");
                         return true;
                     }
                     if (!silent) {
-                        Utils.sendMessage(sender, plugin.prefix() + "§a已移除玩家 " + target + " 的所有警告");
+                        MessageUtils.sendMessage(sender, plugin.getMessagePrefix() + "§a已移除玩家 " + target + " 的所有警告");
                     }
                 }
             } catch (Exception e) {
 
                 String detail = e.getMessage();
-                Utils.sendMessage(sender, plugin.prefix() + "§c处理警告时出错: " + (detail == null ? e.getClass().getSimpleName() : detail));
+                MessageUtils.sendMessage(sender, plugin.getMessagePrefix() + "§c处理警告时出错: " + (detail == null ? e.getClass().getSimpleName() : detail));
                 return false;
             }
 
@@ -220,37 +224,40 @@ public final class WarnCommands {
 
         @Override
         public boolean onCommand(CommandSender sender, Command command, String label, String[] args) {
-            if (!plugin.isFeatureEnabled("warn")) {
-                plugin.sendFeatureDisabled(sender);
+            if (!plugin.isFeatureSwitchOn("warn")) {
+                plugin.sendFeatureDisabledMessage(sender);
                 return true;
             }
 
 
             if (!sender.hasPermission("lengbanlist.warnmsg")) {
-                sender.sendMessage(plugin.prefix() + "§c只有管理员可以使用此命令。");
+                sender.sendMessage(plugin.getMessagePrefix() + "§c只有管理员可以使用此命令。");
                 return true;
             }
 
             if (args.length < 1) {
-                sender.sendMessage(plugin.prefix() + "§c用法错误喵: /warnmsg <玩家名>");
+                sender.sendMessage(plugin.getMessagePrefix() + "§c用法错误喵: /warnmsg <玩家名>");
                 return true;
             }
 
             Player target = Bukkit.getPlayer(args[0]);
             if (target == null) {
-                sender.sendMessage(plugin.prefix() + "§c玩家 " + args[0] + " 不在线或不存在。");
+                sender.sendMessage(plugin.getMessagePrefix() + "§c玩家 " + args[0] + " 不在线或不存在。");
                 return true;
             }
 
 
-            plugin.getWarnManager().warnPlayer(target.getName(), Utils.getSenderName(sender), "消息违规");
+            if (!plugin.getWarnManager().warnPlayer(target.getName(), CommandTextUtils.getSenderName(sender), "消息违规")) {
+                sender.sendMessage(plugin.getMessagePrefix() + "§c警告写入失败，请稍后再试。");
+                return true;
+            }
             // 判定违规后丢弃待放行消息，避免之后误点【正常】又把原消息广播出去
             ChatListener chatListener = plugin.getChatListener();
             if (chatListener != null) {
                 chatListener.takePendingChat(target.getName(), args.length > 1 ? args[1] : null);
             }
-            target.sendMessage(plugin.prefix() + "§c你因消息违规被警告一次。");
-            sender.sendMessage(plugin.prefix() + "§a已警告玩家 " + target.getName() + "。");
+            target.sendMessage(plugin.getMessagePrefix() + "§c你因消息违规被警告一次。");
+            sender.sendMessage(plugin.getMessagePrefix() + "§a已警告玩家 " + target.getName() + "。");
             return true;
         }
     }

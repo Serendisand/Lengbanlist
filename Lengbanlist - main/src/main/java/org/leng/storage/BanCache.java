@@ -2,7 +2,7 @@ package org.leng.storage;
 
 import org.leng.object.BanEntry;
 import org.leng.object.BanIpEntry;
-import org.leng.util.IpMatcher;
+import org.leng.util.IpPatternMatcher;
 
 import java.util.ArrayList;
 import java.util.Collections;
@@ -246,7 +246,7 @@ final class BanCache {
         if (ip == null) {
             return null;
         }
-        String normalized = IpMatcher.normalizeIpOrCidr(ip);
+        String normalized = IpPatternMatcher.normalizeIpOrCidr(ip);
         if (normalized != null) {
             ip = normalized;
         }
@@ -262,14 +262,14 @@ final class BanCache {
             }
             String stored = ban.getIp();
             // 兼容旧版本以 203.0.113.x 形式入库的通配符记录。
-            if (IpMatcher.isWildcardIp(stored)) {
-                String asCidr = IpMatcher.wildcardToCidr(stored);
-                if (asCidr != null && IpMatcher.cidrMatches(ip, asCidr)) {
+            if (IpPatternMatcher.isWildcardIp(stored)) {
+                String asCidr = IpPatternMatcher.wildcardToCidr(stored);
+                if (asCidr != null && IpPatternMatcher.cidrMatches(ip, asCidr)) {
                     return ban;
                 }
                 continue;
             }
-            if (IpMatcher.cidrMatches(ip, stored) || IpMatcher.sameIp(ip, stored)) {
+            if (IpPatternMatcher.cidrMatches(ip, stored) || IpPatternMatcher.sameIp(ip, stored)) {
                 return ban;
             }
         }

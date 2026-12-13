@@ -4,8 +4,8 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
 import org.leng.Lengbanlist;
-import org.leng.extension.ExtensionInstallRecord;
-import org.leng.net.DownloadService;
+import org.leng.extension.ExtensionInstallRegistry;
+import org.leng.network.HttpDownloader;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
@@ -51,13 +51,13 @@ class LuaBundledInstallRecordTest {
             return null;
         }).when(plugin).saveResource(anyString(), eq(false));
 
-        new LuaLoader(plugin, null).ensureDefaults(root.toFile());
+        new LuaExtensionLoader(plugin, null).ensureDefaults(root.toFile());
 
-        ExtensionInstallRecord record = new ExtensionInstallRecord(plugin);
-        ExtensionInstallRecord.Entry tp = record.get("tp").orElseThrow();
+        ExtensionInstallRegistry record = new ExtensionInstallRegistry(plugin);
+        ExtensionInstallRegistry.Entry tp = record.find("tp").orElseThrow();
         assertEquals("1.0.0", tp.version());
         assertEquals("lua", tp.kind());
-        assertEquals(DownloadService.sha256Hex(root.resolve("tp.lua")), tp.sha256());
-        assertTrue(record.get("staffchat").isPresent());
+        assertEquals(HttpDownloader.sha256Hex(root.resolve("tp.lua")), tp.sha256());
+        assertTrue(record.find("staffchat").isPresent());
     }
 }

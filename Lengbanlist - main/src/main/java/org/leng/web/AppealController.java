@@ -15,7 +15,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 
 public class AppealController extends WebController {
 
-    public AppealController(Lengbanlist plugin, AuthManager authManager) {
+    public AppealController(Lengbanlist plugin, WebAuthManager authManager) {
         super(plugin, authManager);
     }
 

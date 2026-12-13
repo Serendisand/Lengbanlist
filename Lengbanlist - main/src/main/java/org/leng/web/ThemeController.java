@@ -17,7 +17,7 @@ import java.util.Set;
 
 public class ThemeController extends WebController {
 
-    public ThemeController(Lengbanlist plugin, AuthManager authManager) {
+    public ThemeController(Lengbanlist plugin, WebAuthManager authManager) {
         super(plugin, authManager);
     }
 

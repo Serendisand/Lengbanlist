@@ -16,7 +16,7 @@ import org.leng.object.BanEntry;
 import org.leng.object.BanIpEntry;
 import org.leng.object.MuteEntry;
 import org.leng.object.WarnEntry;
-import org.leng.util.TimeUtils;
+import org.leng.util.TimeFormats;
 
 import java.sql.Connection;
 import java.sql.SQLException;
@@ -55,7 +55,7 @@ final class ExtensionFacades {
         @Override
         public String prefix() {
             Lengbanlist plugin = Lengbanlist.getInstance();
-            return plugin == null ? "" : plugin.prefix();
+            return plugin == null ? "" : plugin.getMessagePrefix();
         }
     }
 
@@ -155,13 +155,13 @@ final class ExtensionFacades {
 
         @Override
         public boolean ban(String target, String staff, long durationMillis, String reason, boolean silent) {
-            BanEntry entry = new BanEntry(target, staff, TimeUtils.calculateEndTime(durationMillis), reason, false);
+            BanEntry entry = new BanEntry(target, staff, TimeFormats.calculateEndTime(durationMillis), reason, false);
             return plugin.getBanManager().tryBanPlayer(entry, silent).isApplied();
         }
 
         @Override
         public boolean banIp(String ip, String staff, long durationMillis, String reason, boolean silent) {
-            BanIpEntry entry = new BanIpEntry(ip, staff, TimeUtils.calculateEndTime(durationMillis), reason, false);
+            BanIpEntry entry = new BanIpEntry(ip, staff, TimeFormats.calculateEndTime(durationMillis), reason, false);
             return plugin.getBanManager().tryBanIp(entry, silent).isApplied();
         }
 
@@ -236,7 +236,7 @@ final class ExtensionFacades {
 
         @Override
         public Long mute(String target, String staff, long durationMillis, String reason) {
-            MuteEntry entry = new MuteEntry(target, staff, TimeUtils.calculateEndTime(durationMillis), reason);
+            MuteEntry entry = new MuteEntry(target, staff, TimeFormats.calculateEndTime(durationMillis), reason);
             return plugin.getMuteManager().mutePlayer(entry);
         }
 

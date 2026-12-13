@@ -12,8 +12,9 @@ import org.bukkit.inventory.Inventory;
 import org.bukkit.inventory.ItemStack;
 import org.leng.Lengbanlist;
 import org.leng.service.ReportManager;
-import org.leng.util.ErrorLog;
-import org.leng.util.Utils;
+import org.leng.util.ErrorReporter;
+import org.leng.util.MessageUtils;
+import org.leng.util.PermissionUtils;
 
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -39,11 +40,11 @@ public final class ReportSubmitGui implements Listener {
     private static final String ACTION_CLOSE = "GUI_CLOSE";
 
     private final Lengbanlist plugin;
-    private final GuiKit kit;
+    private final GuiItemFactory kit;
 
     public ReportSubmitGui(Lengbanlist plugin) {
         this.plugin = plugin;
-        this.kit = new GuiKit(plugin);
+        this.kit = new GuiItemFactory(plugin);
     }
 
     public void openPlayerList(Player player) {
@@ -51,12 +52,12 @@ public final class ReportSubmitGui implements Listener {
     }
 
     public void openPlayerList(Player player, int page) {
-        if (!Utils.canUse(plugin, player, "lengbanlist.report", "report")) {
-            Utils.sendMessage(player, plugin.prefix() + "§c你没有权限使用此命令。");
+        if (!PermissionUtils.hasPermissionAndFeature(plugin, player, "lengbanlist.report", "report")) {
+            MessageUtils.sendMessage(player, plugin.getMessagePrefix() + "§c你没有权限使用此命令。");
             return;
         }
-        if (!plugin.isFeatureActive("chest-ui")) {
-            plugin.sendFeatureDisabled(player);
+        if (!plugin.isFeatureAvailable("chest-ui")) {
+            plugin.sendFeatureDisabledMessage(player);
             return;
         }
         if (plugin.getReportManager().noticeReportBan(player)) {
@@ -65,24 +66,24 @@ public final class ReportSubmitGui implements Listener {
         Inventory inventory = Bukkit.createInventory(null, 54, PLAYER_TITLE);
         renderPlayerList(inventory, player, page);
         player.openInventory(inventory);
-        plugin.getGuiSessionManager().setView(player.getUniqueId(), VIEW_PLAYERS);
+        plugin.getGuiSessionStore().setView(player.getUniqueId(), VIEW_PLAYERS);
     }
 
     private void renderPlayerList(Inventory inventory, Player viewer, int page) {
-        GuiKit.fill(inventory, Material.GRAY_STAINED_GLASS_PANE, "§7 ");
+        GuiItemFactory.fillEmptySlots(inventory, Material.GRAY_STAINED_GLASS_PANE, "§7 ");
         List<Player> targets = targets(viewer);
-        int totalPages = Math.max(1, (targets.size() + GuiKit.PAGE_SIZE - 1) / GuiKit.PAGE_SIZE);
+        int totalPages = Math.max(1, (targets.size() + GuiItemFactory.PAGE_SIZE - 1) / GuiItemFactory.PAGE_SIZE);
         int safePage = Math.max(0, Math.min(page, totalPages - 1));
-        plugin.getGuiSessionManager().setPage(viewer.getUniqueId(), VIEW_PLAYERS, safePage);
+        plugin.getGuiSessionStore().setPage(viewer.getUniqueId(), VIEW_PLAYERS, safePage);
 
-        int start = safePage * GuiKit.PAGE_SIZE;
-        for (int slot = 0; slot < GuiKit.CONTENT_SLOTS.length; slot++) {
+        int start = safePage * GuiItemFactory.PAGE_SIZE;
+        for (int slot = 0; slot < GuiItemFactory.CONTENT_SLOTS.length; slot++) {
             int index = start + slot;
             if (index >= targets.size()) {
                 break;
             }
             Player target = targets.get(index);
-            inventory.setItem(GuiKit.CONTENT_SLOTS[slot], kit.head(target, "§e" + target.getName(),
+            inventory.setItem(GuiItemFactory.CONTENT_SLOTS[slot], kit.createPlayerHead(target, "§e" + target.getName(),
                     List.of("§7玩家ID: §f" + target.getName(),
                             "§7UUID: §8" + target.getUniqueId(),
                             "§e左键选择举报理由"),
@@ -90,20 +91,20 @@ public final class ReportSubmitGui implements Listener {
         }
 
         if (targets.isEmpty()) {
-            inventory.setItem(22, kit.item(Material.BARRIER, "§c没有可举报的在线玩家",
+            inventory.setItem(22, kit.createItem(Material.BARRIER, "§c没有可举报的在线玩家",
                     List.of("§7等有玩家在线后再来看看吧"), null, null));
         }
         if (safePage > 0) {
-            inventory.setItem(GuiKit.SLOT_PREV, kit.item(Material.ARROW, "§e上一页",
+            inventory.setItem(GuiItemFactory.SLOT_PREV, kit.createItem(Material.ARROW, "§e上一页",
                     List.of("§7第 " + (safePage + 1) + " / " + totalPages + " 页"), ACTION_PREV, null));
         }
-        inventory.setItem(GuiKit.SLOT_BACK, kit.item(Material.BARRIER, "§c关闭",
+        inventory.setItem(GuiItemFactory.SLOT_BACK, kit.createItem(Material.BARRIER, "§c关闭",
                 List.of("§7关闭界面"), ACTION_CLOSE, null));
-        inventory.setItem(GuiKit.SLOT_INFO, kit.item(Material.PAPER,
+        inventory.setItem(GuiItemFactory.SLOT_INFO, kit.createItem(Material.PAPER,
                 "§b第 " + (safePage + 1) + " / " + totalPages + " 页",
                 List.of("§7共 " + targets.size() + " 位在线玩家"), null, null));
         if (safePage + 1 < totalPages) {
-            inventory.setItem(GuiKit.SLOT_NEXT, kit.item(Material.ARROW, "§e下一页",
+            inventory.setItem(GuiItemFactory.SLOT_NEXT, kit.createItem(Material.ARROW, "§e下一页",
                     List.of("§7第 " + (safePage + 1) + " / " + totalPages + " 页"), ACTION_NEXT, null));
         }
     }
@@ -114,7 +115,7 @@ public final class ReportSubmitGui implements Listener {
             if (online.getUniqueId().equals(viewer.getUniqueId())) {
                 continue;
             }
-            if (plugin.isVanished(online) && !plugin.canSeeVanished(viewer)) {
+            if (plugin.isVanished(online) && !plugin.canSeeVanishedPlayers(viewer)) {
                 continue;
             }
             targets.add(online);
@@ -127,12 +128,12 @@ public final class ReportSubmitGui implements Listener {
      * 理由选择界面：列出 config.yml 的 preset-reasons，点一条直接提交。
      */
     public void openReason(Player player, String target) {
-        if (!Utils.canUse(plugin, player, "lengbanlist.report", "report")) {
-            Utils.sendMessage(player, plugin.prefix() + "§c你没有权限使用此命令。");
+        if (!PermissionUtils.hasPermissionAndFeature(plugin, player, "lengbanlist.report", "report")) {
+            MessageUtils.sendMessage(player, plugin.getMessagePrefix() + "§c你没有权限使用此命令。");
             return;
         }
-        if (!plugin.isFeatureActive("chest-ui")) {
-            plugin.sendFeatureDisabled(player);
+        if (!plugin.isFeatureAvailable("chest-ui")) {
+            plugin.sendFeatureDisabledMessage(player);
             return;
         }
         if (plugin.getReportManager().noticeReportBan(player)) {
@@ -140,38 +141,38 @@ public final class ReportSubmitGui implements Listener {
         }
         String safeTarget = target == null ? "" : target.trim();
         if (safeTarget.isEmpty()) {
-            Utils.sendMessage(player, plugin.prefix() + "§c玩家名不能为空喵。");
+            MessageUtils.sendMessage(player, plugin.getMessagePrefix() + "§c玩家名不能为空喵。");
             return;
         }
         List<String> reasons = presetReasons();
         if (reasons.isEmpty()) {
             // 没配预设理由时退回聊天输入，别把举报功能卡死
             player.closeInventory();
-            plugin.getWizardManager().startReportReason(player, safeTarget);
+            plugin.getChatWizardManager().startReportReason(player, safeTarget);
             return;
         }
 
         Inventory inventory = Bukkit.createInventory(null, 54, REASON_TITLE);
-        GuiKit.fill(inventory, Material.GRAY_STAINED_GLASS_PANE, "§7 ");
+        GuiItemFactory.fillEmptySlots(inventory, Material.GRAY_STAINED_GLASS_PANE, "§7 ");
         int slot = 0;
         for (String reason : reasons) {
-            if (slot >= GuiKit.CONTENT_SLOTS.length) {
-                plugin.getLogger().warning("preset-reasons 超过 " + GuiKit.PAGE_SIZE
-                        + " 个，举报 GUI 只显示前 " + GuiKit.PAGE_SIZE + " 个");
+            if (slot >= GuiItemFactory.CONTENT_SLOTS.length) {
+                plugin.getLogger().warning("preset-reasons 超过 " + GuiItemFactory.PAGE_SIZE
+                        + " 个，举报 GUI 只显示前 " + GuiItemFactory.PAGE_SIZE + " 个");
                 break;
             }
-            inventory.setItem(GuiKit.CONTENT_SLOTS[slot++], kit.item(Material.PAPER, "§e" + reason,
+            inventory.setItem(GuiItemFactory.CONTENT_SLOTS[slot++], kit.createItem(Material.PAPER, "§e" + reason,
                     List.of("§7举报对象：§f" + safeTarget, "§e点击提交该理由"),
                     ACTION_REASON, safeTarget, reason));
         }
-        inventory.setItem(GuiKit.SLOT_BACK, kit.item(Material.ARROW, "§e返回玩家列表",
+        inventory.setItem(GuiItemFactory.SLOT_BACK, kit.createItem(Material.ARROW, "§e返回玩家列表",
                 List.of("§7重新选择举报对象"), ACTION_BACK, null));
-        inventory.setItem(GuiKit.SLOT_INFO, kit.item(Material.BOOK, "§b举报对象：§f" + safeTarget,
+        inventory.setItem(GuiItemFactory.SLOT_INFO, kit.createItem(Material.BOOK, "§b举报对象：§f" + safeTarget,
                 List.of("§7请选择一个举报理由"), null, null));
-        inventory.setItem(50, kit.item(Material.BARRIER, "§c关闭",
+        inventory.setItem(50, kit.createItem(Material.BARRIER, "§c关闭",
                 List.of("§7关闭界面"), ACTION_CLOSE, null));
         player.openInventory(inventory);
-        plugin.getGuiSessionManager().setView(player.getUniqueId(), "report-reason:" + safeTarget);
+        plugin.getGuiSessionStore().setView(player.getUniqueId(), "report-reason:" + safeTarget);
     }
 
     private List<String> presetReasons() {
@@ -202,15 +203,15 @@ public final class ReportSubmitGui implements Listener {
             return;
         }
         ItemStack item = event.getCurrentItem();
-        String action = kit.action(item);
+        String action = kit.getActionId(item);
         if (action == null) {
             return;
         }
         try {
-            handleClick(player, action, kit.data(item), kit.extra(item), event.getView().getTopInventory());
+            handleClick(player, action, kit.getActionData(item), kit.getExtraData(item), event.getView().getTopInventory());
         } catch (Exception e) {
-            ErrorLog.record(plugin, "举报 GUI 点击处理失败", e);
-            Utils.sendMessage(player, plugin.prefix() + "§c处理失败，请查看控制台。");
+            ErrorReporter.record(plugin, "举报 GUI 点击处理失败", e);
+            MessageUtils.sendMessage(player, plugin.getMessagePrefix() + "§c处理失败，请查看控制台。");
         }
     }
 
@@ -222,14 +223,14 @@ public final class ReportSubmitGui implements Listener {
     }
 
     private void handleClick(Player player, String action, String data, String extra, Inventory inventory) {
-        if (!Utils.canUse(plugin, player, "lengbanlist.report", "report")) {
+        if (!PermissionUtils.hasPermissionAndFeature(plugin, player, "lengbanlist.report", "report")) {
             player.closeInventory();
-            Utils.sendMessage(player, plugin.prefix() + "§c你没有权限使用此命令。");
+            MessageUtils.sendMessage(player, plugin.getMessagePrefix() + "§c你没有权限使用此命令。");
             return;
         }
         switch (action) {
             case ACTION_TARGET -> {
-                GuiKit.click(player);
+                GuiItemFactory.playClickSound(player);
                 openReason(player, data);
             }
             case ACTION_REASON -> {
@@ -239,17 +240,17 @@ public final class ReportSubmitGui implements Listener {
                 manager.sendSubmitFeedback(player, outcome);
             }
             case ACTION_BACK -> {
-                GuiKit.click(player);
+                GuiItemFactory.playClickSound(player);
                 openPlayerList(player);
             }
             case ACTION_PREV -> {
-                int page = plugin.getGuiSessionManager().getPage(player.getUniqueId(), VIEW_PLAYERS);
-                GuiKit.click(player);
+                int page = plugin.getGuiSessionStore().getPage(player.getUniqueId(), VIEW_PLAYERS);
+                GuiItemFactory.playClickSound(player);
                 renderPlayerList(inventory, player, page - 1);
             }
             case ACTION_NEXT -> {
-                int page = plugin.getGuiSessionManager().getPage(player.getUniqueId(), VIEW_PLAYERS);
-                GuiKit.click(player);
+                int page = plugin.getGuiSessionStore().getPage(player.getUniqueId(), VIEW_PLAYERS);
+                GuiItemFactory.playClickSound(player);
                 renderPlayerList(inventory, player, page + 1);
             }
             case ACTION_CLOSE -> player.closeInventory();

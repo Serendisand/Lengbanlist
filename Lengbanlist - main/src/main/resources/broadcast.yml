@@ -1,0 +1,37 @@
+# ---------- 广播设置 ----------
+opensendtime: true   # 是否开启封禁人数循环广播（/lban toggle 也会改这里）
+sendtime: 5          # 循环广播间隔（分钟，最小 1 分钟）
+# 消息选择模式：random = 随机抽取一条；orderly = 按列表顺序 1,2,3,4... 循环发送
+mode: random
+
+# 可用占位符（发送时自动替换）：
+#   %s       封禁玩家 ID 数
+#   %i       封禁 IP 数
+#   %t       封禁总数（%s + %i）
+#   %online  当前在线玩家数
+#   %max     服务器最大在线人数
+#   %server  本服标识（storage.yml 的 server-name，未设置时为"本服"）
+#   %date    当前日期（格式见 date-format）
+#   %time    当前时间（格式见 time-format）
+# 服务器内没有玩家的时候将跳过发送
+messages:
+  - "当前防火墙系统已累计拦截 %t 次违规接入（含 %s 个玩家ID、%i 个IP地址），请各位玩家遵守服务器规则。"
+  - "安全记录更新：已封禁 %s 个违规ID、%i 个异常IP，共计 %t 条防护策略生效中。"
+
+# 默认消息：仅当上方 messages 列表为空时使用
+default-message: "当前防火墙已启用 %t 条封禁策略（含 %s 个ID、%i 个IP），请遵守服务器管理规定。"
+
+# ---------- 展示样式 ----------
+# 鼠标悬停在主消息上显示的文字，留空则不显示
+hover-title: "§a绳§b之§c于§d法§e！"
+# 日期/时间占位符的格式（Java DateTimeFormatter 语法）
+date-format: "yyyy-MM-dd"
+time-format: "HH:mm"
+# 广播音效，留空不播放；示例：ENTITY_EXPERIENCE_ORB_PICKUP
+sound: ""
+
+# 消息末尾的可点击按钮；button.command 留空则只发送纯文本
+button:
+  text: "§f【§b点§c击§d查§e看§f】"
+  hover: "§a看看封禁列表§bawa"
+  command: "/lban list"

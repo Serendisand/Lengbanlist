@@ -6,10 +6,10 @@ import org.leng.Lengbanlist;
 import org.leng.models.Model;
 import org.leng.object.BanEntry;
 import org.leng.object.BanIpEntry;
-import org.leng.util.TimeUtils;
-import org.leng.util.SchedulerUtils;
-import org.leng.util.IpMatcher;
-import org.leng.util.Utils;
+import org.leng.util.MessageUtils;
+import org.leng.util.TimeFormats;
+import org.leng.util.ServerScheduler;
+import org.leng.util.IpPatternMatcher;
 
 import java.util.List;
 import org.leng.storage.DatabaseManager;
@@ -52,36 +52,30 @@ public class BanManager {
 
     void publishAppliedPlayerBan(BanEntry banEntry, boolean silent) {
         long durationMillis = issuedDurationMillis(banEntry.getEndTime());
-        String duration = TimeUtils.formatDuration(durationMillis, TimeUtils.isEnglishLocale());
+        String duration = TimeFormats.formatDuration(durationMillis, TimeFormats.isEnglishLocale());
 
         Model currentModel = plugin.getModelManager().getCurrentModel();
-        String banResult = currentModel.addBan(banEntry.getTarget(), duration, banEntry.getReason());
+        String banResult = currentModel.formatBanAdded(banEntry.getTarget(), duration, banEntry.getReason());
         plugin.getAuditManager().log("封禁", banEntry.getStaff(), banEntry.getTarget(), banEntry.getReason());
 
-        SchedulerUtils.runSync(plugin, () -> {
+        ServerScheduler.runSync(plugin, () -> {
             org.bukkit.Bukkit.getPluginManager().callEvent(new org.leng.api.events.LengbanlistBanEvent(banEntry, silent));
 
             Player targetPlayer = Bukkit.getPlayer(banEntry.getTarget());
             if (targetPlayer != null) {
-                String kickMessage = String.format(
-                        "§c您已被封禁!\n" +
-                                "§f原因: §e%s\n" +
-                                "§f封禁时长: §a%s\n" +
-                                "§f解封时间: §b%s",
-                        banEntry.getReason(),
-                        TimeUtils.formatDuration(durationMillis),
-                        TimeUtils.timestampToReadable(banEntry.getEndTime())
-                ) + appealHint();
-                SchedulerUtils.runTask(plugin, targetPlayer, () -> targetPlayer.kickPlayer(kickMessage));
+                String kickMessage = BanScreenMessage.build(plugin, banEntry.getTarget(),
+                        banEntry.getStaff(), banEntry.getReason(), banEntry.getExpiresAtMillis(),
+                        "封禁", appealUrl());
+                ServerScheduler.runTask(plugin, targetPlayer, () -> targetPlayer.kickPlayer(kickMessage));
             }
         });
 
         if (!silent) {
             if (banResult != null && !banResult.isEmpty()) {
-                Utils.broadcast(banResult);
+                MessageUtils.broadcastToServer(banResult);
             } else {
                 String defaultMessage = String.format("§c玩家 %s 已被封禁！原因：%s，时长：%s", banEntry.getTarget(), banEntry.getReason(), duration);
-                Utils.broadcast(defaultMessage);
+                MessageUtils.broadcastToServer(defaultMessage);
             }
         }
     }
@@ -92,7 +86,7 @@ public class BanManager {
 
     public BanMutationResult tryBanIp(BanIpEntry banIpEntry, boolean silent) {
         // 统一入库形态：扩展或 Web 直接调用服务层时，压缩形式的 IPv6 也要与登录检查一致。
-        String normalized = IpMatcher.normalizeIpOrCidr(banIpEntry.getIp());
+        String normalized = IpPatternMatcher.normalizeIpOrCidr(banIpEntry.getIp());
         BanIpEntry entry = normalized == null || normalized.equals(banIpEntry.getIp())
                 ? banIpEntry
                 : new BanIpEntry(normalized, banIpEntry.getStaff(), banIpEntry.getEndTime(),
@@ -109,22 +103,39 @@ public class BanManager {
     }
 
     void publishAppliedIpBan(BanIpEntry entry, boolean silent) {
-        long durationMillis = issuedDurationMillis(entry.getEndTime());
-        String duration = TimeUtils.formatDuration(durationMillis, TimeUtils.isEnglishLocale());
+        long durationMillis = issuedDurationMillis(entry.getExpiresAtMillis());
+        String duration = TimeFormats.formatDuration(durationMillis, TimeFormats.isEnglishLocale());
 
         Model currentModel = plugin.getModelManager().getCurrentModel();
-        String banIpResult = currentModel.addBanIp(entry.getIp(), duration, entry.getReason());
+        String banIpResult = currentModel.formatIpBanAdded(entry.getIp(), duration, entry.getReason());
         plugin.getAuditManager().log("封禁IP", entry.getStaff(), entry.getIp(), entry.getReason());
 
-        SchedulerUtils.runSync(plugin, () -> org.bukkit.Bukkit.getPluginManager()
-                .callEvent(new org.leng.api.events.LengbanlistBanIpEvent(entry, silent)));
+        ServerScheduler.runSync(plugin, () -> {
+            org.bukkit.Bukkit.getPluginManager().callEvent(new org.leng.api.events.LengbanlistBanIpEvent(entry, silent));
+            // 在线且命中该 IP 封禁的玩家立即踢出，提示与登录检查完全一致。
+            // 逐个走实体调度器：Folia 下玩家属于各自的区域线程，不能在全局线程读地址。
+            for (Player online : Bukkit.getOnlinePlayers()) {
+                ServerScheduler.runTask(plugin, online, () -> {
+                    if (!online.isOnline() || online.getAddress() == null
+                            || online.getAddress().getAddress() == null) {
+                        return;
+                    }
+                    String ip = online.getAddress().getAddress().getHostAddress();
+                    if (matchesIpBanTarget(ip, entry.getIp())) {
+                        online.kickPlayer(BanScreenMessage.build(plugin, online.getName(),
+                                entry.getStaff(), entry.getReason(), entry.getExpiresAtMillis(),
+                                "封禁 IP", appealUrl()));
+                    }
+                });
+            }
+        });
 
         if (!silent) {
             if (banIpResult != null && !banIpResult.isEmpty()) {
-                Utils.broadcast(banIpResult);
+                MessageUtils.broadcastToServer(banIpResult);
             } else {
                 String defaultMessage = String.format("§cIP %s 已被封禁！原因：%s，时长：%s", entry.getIp(), entry.getReason(), duration);
-                Utils.broadcast(defaultMessage);
+                MessageUtils.broadcastToServer(defaultMessage);
             }
         }
     }
@@ -134,15 +145,15 @@ public class BanManager {
         BanMutationResult writeResult = mapWriteResult(db.deactivateBanForUnban(target, now));
         if (writeResult.isApplied()) {
             Model currentModel = plugin.getModelManager().getCurrentModel();
-            String unbanResult = currentModel.removeBan(target);
+            String unbanResult = currentModel.formatBanRemoved(target);
             plugin.getAuditManager().log("解封", actor, target, "");
-            SchedulerUtils.runSync(plugin, () -> org.bukkit.Bukkit.getPluginManager()
+            ServerScheduler.runSync(plugin, () -> org.bukkit.Bukkit.getPluginManager()
                     .callEvent(new org.leng.api.events.LengbanlistUnbanEvent(target, false, actor)));
             if (!silent) {
                 if (unbanResult != null && !unbanResult.isEmpty()) {
-                    Utils.broadcast(unbanResult);
+                    MessageUtils.broadcastToServer(unbanResult);
                 } else {
-                    Utils.broadcast(String.format("§a玩家 %s 已被解封", target));
+                    MessageUtils.broadcastToServer(String.format("§a玩家 %s 已被解封", target));
                 }
             }
             return BanMutationResult.APPLIED;
@@ -152,16 +163,17 @@ public class BanManager {
 
     public BanMutationResult tryUnbanIp(String ip, String actor, boolean silent) {
         long now = System.currentTimeMillis();
-        String normalized = IpMatcher.normalizeIpOrCidr(ip);
+        String normalized = IpPatternMatcher.normalizeIpOrCidr(ip);
         if (normalized != null) {
             ip = normalized;
         }
         BanMutationResult writeResult = mapWriteResult(db.deactivateIpBanForUnban(ip, now));
         if (writeResult == BanMutationResult.NOT_ACTIVE) {
             // 兜底旧数据：历史上可能以通配符或未归一化的 IPv6 形态入库，
-            // 用缓存匹配到实际存储的 IP 再解一次。
+            // 用缓存匹配到实际存储的等价目标再解一次。
+            // 必须排除“命中更宽 CIDR”的情况：解封 1.2.3.4 不能顺手解掉 1.2.3.0/24。
             BanIpEntry matching = getMatchingIpBan(ip);
-            if (matching != null && !matching.getIp().equals(ip)) {
+            if (matching != null && !matching.getIp().equals(ip) && isEquivalentIpTarget(ip, matching.getIp())) {
                 writeResult = mapWriteResult(db.deactivateIpBanForUnban(matching.getIp(), now));
                 if (writeResult.isApplied()) {
                     ip = matching.getIp();
@@ -171,20 +183,89 @@ public class BanManager {
         if (writeResult.isApplied()) {
             final String effectiveIp = ip;
             Model currentModel = plugin.getModelManager().getCurrentModel();
-            String unbanIpResult = currentModel.removeBanIp(effectiveIp);
+            String unbanIpResult = currentModel.formatIpBanRemoved(effectiveIp);
             plugin.getAuditManager().log("解封IP", actor, effectiveIp, "");
-            SchedulerUtils.runSync(plugin, () -> org.bukkit.Bukkit.getPluginManager()
+            ServerScheduler.runSync(plugin, () -> org.bukkit.Bukkit.getPluginManager()
                     .callEvent(new org.leng.api.events.LengbanlistUnbanEvent(effectiveIp, true, actor)));
             if (!silent) {
                 if (unbanIpResult != null && !unbanIpResult.isEmpty()) {
-                    Utils.broadcast(unbanIpResult);
+                    MessageUtils.broadcastToServer(unbanIpResult);
                 } else {
-                    Utils.broadcast(String.format("§aIP %s 已被解封", effectiveIp));
+                    MessageUtils.broadcastToServer(String.format("§aIP %s 已被解封", effectiveIp));
                 }
             }
             return BanMutationResult.APPLIED;
         }
         return writeResult;
+    }
+
+    /** 单地址的 /32（IPv4）或 /128（IPv6）折叠成裸 IP；其他形态原样返回 null。 */
+    static String collapseSingleHostCidr(String value) {
+        if (value == null) {
+            return null;
+        }
+        String normalized = IpPatternMatcher.normalizeIpOrCidr(value);
+        if (normalized == null || !IpPatternMatcher.isCidrLike(normalized)) {
+            return null;
+        }
+        int slash = normalized.indexOf('/');
+        int prefix;
+        try {
+            prefix = Integer.parseInt(normalized.substring(slash + 1));
+        } catch (NumberFormatException e) {
+            return null;
+        }
+        boolean ipv4 = IpPatternMatcher.isIpv4(normalized.substring(0, slash));
+        boolean singleHost = (ipv4 && prefix == 32) || (!ipv4 && prefix == 128);
+        return singleHost ? normalized.substring(0, slash) : null;
+    }
+
+    /** 判断一个具体 IP 是否命中通配符 / CIDR / 单地址形态的封禁目标。 */
+    static boolean matchesIpBanTarget(String ip, String target) {
+        if (ip == null || target == null) {
+            return false;
+        }
+        String normalized = IpPatternMatcher.normalizeIpOrCidr(target);
+        if (normalized == null) {
+            return false;
+        }
+        if (IpPatternMatcher.isWildcardIp(normalized)) {
+            String cidr = IpPatternMatcher.wildcardToCidr(normalized);
+            return cidr != null && IpPatternMatcher.cidrMatches(ip, cidr);
+        }
+        if (IpPatternMatcher.isCidrLike(normalized)) {
+            return IpPatternMatcher.cidrMatches(ip, normalized);
+        }
+        return IpPatternMatcher.sameIp(ip, normalized);
+    }
+
+    static boolean isEquivalentIpTarget(String requested, String stored) {
+        // 1.2.3.4/32 与 1.2.3.4 等价；先折叠成裸地址再比较
+        String normalizedRequested = collapseSingleHostCidr(requested);
+        if (normalizedRequested != null) {
+            requested = normalizedRequested;
+        }
+        if (IpPatternMatcher.isWildcardIp(stored)) {
+            String wildcardCidr = IpPatternMatcher.wildcardToCidr(stored);
+            return wildcardCidr != null && IpPatternMatcher.cidrMatches(requested, wildcardCidr);
+        }
+        String normalizedStored = IpPatternMatcher.normalizeIpOrCidr(stored);
+        if (normalizedStored == null) {
+            return false;
+        }
+        if (IpPatternMatcher.isCidrLike(normalizedStored)) {
+            int slash = normalizedStored.indexOf('/');
+            String base = normalizedStored.substring(0, slash);
+            int prefix;
+            try {
+                prefix = Integer.parseInt(normalizedStored.substring(slash + 1));
+            } catch (NumberFormatException e) {
+                return false;
+            }
+            // 单地址的 /32 或 /128 与裸 IP 语义等价；更宽的网段不能借解封单 IP 顺手解掉。
+            return (prefix == 32 || prefix == 128) && IpPatternMatcher.sameIp(requested, base);
+        }
+        return IpPatternMatcher.sameIp(requested, normalizedStored);
     }
 
     public boolean isPlayerBanned(String target) {
@@ -216,7 +297,7 @@ public class BanManager {
     }
 
     public void checkBanOnJoin(Player player) {
-        checkBanOnJoin(player, plugin.isFeatureEnabled("ban"), plugin.isFeatureEnabled("ban-ip"));
+        checkBanOnJoin(player, plugin.isFeatureSwitchOn("ban"), plugin.isFeatureSwitchOn("ban-ip"));
     }
 
     /**
@@ -235,10 +316,13 @@ public class BanManager {
                 if (ban.getTime() <= currentTime) {
                     BanMutationResult result = tryUnbanPlayer(ban.getTarget(), null, true);
                     if (result == BanMutationResult.DATABASE_ERROR) {
-                        plugin.getLogger().warning("清理玩家过期封禁失败，玩家将被拦截: " + player.getName());
+                        plugin.getLogger().warning("清理玩家过期封禁失败，本次按未封禁放行: " + player.getName());
                     }
                 } else {
-                    SchedulerUtils.runTask(plugin, player, () -> player.kickPlayer("您仍处于封禁状态，原因：" + ban.getReason() + "，封禁到：" + TimeUtils.timestampToReadable(ban.getTime()) + appealHint()));
+                    String kickMessage = BanScreenMessage.build(plugin, player.getName(),
+                            ban.getStaff(), ban.getReason(), ban.getExpiresAtMillis(),
+                            "封禁", appealUrl());
+                    ServerScheduler.runTask(plugin, player, () -> player.kickPlayer(kickMessage));
                     return true;
                 }
             }
@@ -252,10 +336,13 @@ public class BanManager {
                 if (banIp.getTime() <= currentTime) {
                     BanMutationResult result = tryUnbanIp(banIp.getIp(), null, true);
                     if (result == BanMutationResult.DATABASE_ERROR) {
-                        plugin.getLogger().warning("清理过期 IP 封禁失败，玩家将被拦截: " + banIp.getIp());
+                        plugin.getLogger().warning("清理过期 IP 封禁失败，本次按未封禁放行: " + banIp.getIp());
                     }
                 } else {
-                    SchedulerUtils.runTask(plugin, player, () -> player.kickPlayer("您的 IP 仍处于封禁状态，原因：" + banIp.getReason() + "，封禁到：" + TimeUtils.timestampToReadable(banIp.getTime())));
+                    String kickMessage = BanScreenMessage.build(plugin, player.getName(),
+                            banIp.getStaff(), banIp.getReason(), banIp.getExpiresAtMillis(),
+                            "封禁 IP", appealUrl());
+                    ServerScheduler.runTask(plugin, player, () -> player.kickPlayer(kickMessage));
                     return true;
                 }
             }
@@ -288,20 +375,20 @@ public class BanManager {
 
     private static long issuedDurationMillis(long endTime) {
         if (endTime == Long.MAX_VALUE) return Long.MAX_VALUE;
-        return TimeUtils.ceilToSecond(endTime - System.currentTimeMillis());
+        return TimeFormats.ceilToSecond(endTime - System.currentTimeMillis());
     }
 
-    private String appealHint() {
+    private String appealUrl() {
         AppealManager appeals = plugin.getAppealManager();
         if (appeals == null || !appeals.isPublicEnabled()) {
             return "";
         }
         String url = appeals.publicUrl();
-        return url.isEmpty() ? "" : "\n§f申诉地址: §b" + url;
+        return url == null ? "" : url;
     }
 
     boolean isPrivateOrReservedIp(BanIpEntry entry) {
-        if (!IpMatcher.isPrivateOrReserved(entry.getIp())) {
+        if (!IpPatternMatcher.isPrivateOrReserved(entry.getIp())) {
             return false;
         }
         plugin.getLogger().warning("已阻止封禁私有/保留 IP: " + entry.getIp() + "（staff: " + entry.getStaff() + "）");
@@ -319,16 +406,16 @@ public class BanManager {
     }
 
     public boolean isValidIp(String ip) {
-        return IpMatcher.isIp(ip);
+        return IpPatternMatcher.isIp(ip);
     }
 
     public boolean isValidIpOrCidr(String value) {
-        return IpMatcher.isValidIpOrCidr(value);
+        return IpPatternMatcher.isValidIpOrCidr(value);
     }
 
     public BanIpEntry getMatchingIpBan(String ip) {
         if (ip == null) return null;
-        String normalized = IpMatcher.normalizeIpOrCidr(ip);
+        String normalized = IpPatternMatcher.normalizeIpOrCidr(ip);
         return db.findMatchingIpBan(normalized != null ? normalized : ip);
     }
 

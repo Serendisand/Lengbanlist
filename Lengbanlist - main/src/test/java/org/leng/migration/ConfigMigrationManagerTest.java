@@ -60,4 +60,68 @@ class ConfigMigrationManagerTest {
         assertTrue(storageFile.exists());
         verify(plugin).saveConfig();
     }
+
+    @Test
+    void storageConfigWinsOverStaleLegacyRootKeys() throws Exception {
+        YamlConfiguration root = new YamlConfiguration();
+        root.createSection("database");
+        root.set("database.type", "mysql");
+        root.set("history-retention-days", 14);
+        YamlConfiguration storage = new YamlConfiguration();
+        storage.set("database.type", "postgresql");
+        storage.set("database.retention.history-days", 30);
+        File storageFile = tempDir.resolve("storage.yml").toFile();
+        lenient().when(plugin.getLogger()).thenReturn(Logger.getLogger("ConfigMigrationManagerTest"));
+        when(plugin.getConfig()).thenReturn(root);
+        when(plugin.getStorageConfig()).thenReturn(storage);
+
+        new ConfigMigrationManager(plugin).migrateStorageConfig(storageFile);
+
+        assertEquals("postgresql", storage.getString("database.type"),
+                "storage.yml 中已有的值不能被 config.yml 的旧键覆盖");
+        assertEquals(30, storage.getInt("database.retention.history-days"));
+        assertFalse(root.contains("database"));
+    }
+
+    @Test
+    void broadcastConfigMovesSettingsOutOfRootConfig() throws Exception {
+        YamlConfiguration root = new YamlConfiguration();
+        root.set("opensendtime", false);
+        root.set("sendtime", 7);
+        YamlConfiguration broadcast = new YamlConfiguration();
+        File broadcastFile = tempDir.resolve("broadcast.yml").toFile();
+        lenient().when(plugin.getLogger()).thenReturn(Logger.getLogger("ConfigMigrationManagerTest"));
+        when(plugin.getConfig()).thenReturn(root);
+        when(plugin.getBroadcastConfig()).thenReturn(broadcast);
+
+        new ConfigMigrationManager(plugin).migrateBroadcastConfig(broadcastFile);
+
+        assertFalse(broadcast.getBoolean("opensendtime", true));
+        assertEquals(7, broadcast.getInt("sendtime"));
+        assertFalse(root.contains("opensendtime"));
+        assertFalse(root.contains("sendtime"));
+        assertTrue(broadcastFile.exists());
+        verify(plugin).saveConfig();
+    }
+
+    @Test
+    void broadcastConfigDoesNotOverwriteExistingBroadcastValues() throws Exception {
+        YamlConfiguration root = new YamlConfiguration();
+        root.set("opensendtime", false);
+        root.set("sendtime", 7);
+        YamlConfiguration broadcast = new YamlConfiguration();
+        broadcast.set("opensendtime", true);
+        broadcast.set("sendtime", 3);
+        File broadcastFile = tempDir.resolve("broadcast.yml").toFile();
+        lenient().when(plugin.getLogger()).thenReturn(Logger.getLogger("ConfigMigrationManagerTest"));
+        when(plugin.getConfig()).thenReturn(root);
+        when(plugin.getBroadcastConfig()).thenReturn(broadcast);
+
+        new ConfigMigrationManager(plugin).migrateBroadcastConfig(broadcastFile);
+
+        assertTrue(broadcast.getBoolean("opensendtime"));
+        assertEquals(3, broadcast.getInt("sendtime"));
+        assertFalse(root.contains("opensendtime"));
+        assertFalse(root.contains("sendtime"));
+    }
 }

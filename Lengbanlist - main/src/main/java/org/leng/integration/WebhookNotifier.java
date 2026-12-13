@@ -5,10 +5,11 @@ import org.bukkit.configuration.file.FileConfiguration;
 import org.json.JSONArray;
 import org.json.JSONObject;
 import org.leng.Lengbanlist;
-import org.leng.net.DownloadService;
-import org.leng.net.DownloadSettings;
-import org.leng.util.SchedulerUtils;
-import org.leng.util.Utils;
+import org.leng.network.HttpDownloader;
+import org.leng.network.DownloadOptions;
+import org.leng.util.CommandTextUtils;
+import org.leng.util.MessageUtils;
+import org.leng.util.ServerScheduler;
 
 import java.time.Instant;
 import java.time.ZonedDateTime;
@@ -95,7 +96,7 @@ public class WebhookNotifier {
     private volatile long lastSuccessAt;
     private volatile String lastError = "";
     private volatile long lastErrorAt;
-    private volatile DownloadService downloads;
+    private volatile HttpDownloader downloads;
 
     public WebhookNotifier(Lengbanlist plugin) {
         this.plugin = plugin;
@@ -110,7 +111,7 @@ public class WebhookNotifier {
             if (stopped || action == null || action.trim().isEmpty()) {
                 return;
             }
-            if (!plugin.isFeatureEnabled("webhook-events")) {
+            if (!plugin.isFeatureSwitchOn("webhook-events")) {
                 return;
             }
             DeliveryConfig config = deliveryConfig();
@@ -127,12 +128,12 @@ public class WebhookNotifier {
 
     public void sendTest(CommandSender sender) {
         if (!isConfigured()) {
-            Utils.sendMessage(sender, plugin.prefix() + "§c无法发送测试消息：" + configState());
+            MessageUtils.sendMessage(sender, plugin.getMessagePrefix() + "§c无法发送测试消息：" + configState());
             return;
         }
-        Utils.sendMessage(sender, plugin.prefix() + "§7正在发送 Webhook 测试消息...");
-        final String actor = Utils.getSenderName(sender);
-        SchedulerUtils.runAsync(plugin, () -> {
+        MessageUtils.sendMessage(sender, plugin.getMessagePrefix() + "§7正在发送 Webhook 测试消息...");
+        final String actor = CommandTextUtils.getSenderName(sender);
+        ServerScheduler.runAsync(plugin, () -> {
             String url = resolveUrl();
             Outcome outcome = url.isEmpty()
                     ? new Outcome(false, false, 0, "配置已变更，地址为空", -1L)
@@ -146,9 +147,9 @@ public class WebhookNotifier {
             }
             final boolean ok = outcome.ok;
             final String detail = outcome.error == null || outcome.error.isEmpty() ? "HTTP " + outcome.code : outcome.error;
-            SchedulerUtils.runTask(plugin, () -> Utils.sendMessage(sender, ok
-                    ? plugin.prefix() + "§a测试消息已送达（" + detail + "）"
-                    : plugin.prefix() + "§c测试消息发送失败：" + detail));
+            ServerScheduler.runTask(plugin, () -> MessageUtils.sendMessage(sender, ok
+                    ? plugin.getMessagePrefix() + "§a测试消息已送达（" + detail + "）"
+                    : plugin.getMessagePrefix() + "§c测试消息发送失败：" + detail));
         });
     }
 
@@ -163,7 +164,7 @@ public class WebhookNotifier {
 
     public boolean isConfigured() {
         try {
-            return plugin.isFeatureEnabled("webhook-events") && isEnabled() && !resolveUrl().isEmpty();
+            return plugin.isFeatureSwitchOn("webhook-events") && isEnabled() && !resolveUrl().isEmpty();
         } catch (Throwable t) {
             return false;
         }
@@ -171,7 +172,7 @@ public class WebhookNotifier {
 
     public String configState() {
         try {
-            if (!plugin.isFeatureEnabled("webhook-events")) {
+            if (!plugin.isFeatureSwitchOn("webhook-events")) {
                 return "功能已关闭（features.webhook-events = false）";
             }
             FileConfiguration config = plugin.getConfig();
@@ -212,7 +213,7 @@ public class WebhookNotifier {
         }
         int remaining = queue.size();
         queue.clear();
-        DownloadService client = downloads;
+        HttpDownloader client = downloads;
         downloads = null;
         if (client != null) {
             try {
@@ -236,7 +237,8 @@ public class WebhookNotifier {
         if (queue.offer(job)) {
             return true;
         }
-        if (queue.poll() != null) {
+        Job evicted = queue.poll();
+        if (evicted != null) {
             dropped.incrementAndGet();
             logThrottled("queue-full", "Webhook 队列已满（容量 " + queueCapacity + "），已丢弃最旧的一条，累计丢弃 " + dropped.get()
                     + " 条；批量操作较频繁时可调大 webhook.queue-size 或调小 webhook.min-interval-ms");
@@ -286,7 +288,7 @@ public class WebhookNotifier {
     private void deliver(Job job) {
         int attempt = 0;
         while (running) {
-            if (!plugin.isFeatureEnabled("webhook-events") || !isEnabled()) {
+            if (!plugin.isFeatureSwitchOn("webhook-events") || !isEnabled()) {
                 return;
             }
             DeliveryConfig config = deliveryConfig();
@@ -322,8 +324,8 @@ public class WebhookNotifier {
 
     private Outcome send(String url, String body) {
         try {
-            DownloadService client = downloads();
-            DownloadService.Response response = client.postJsonForResponse(url, body);
+            HttpDownloader client = downloads();
+            HttpDownloader.Response response = client.postJsonForResponse(url, body);
             int code = response.statusCode();
             if (code >= 200 && code < 300) {
                 return new Outcome(true, false, code, "", -1L);
@@ -344,13 +346,13 @@ public class WebhookNotifier {
         }
     }
 
-    private DownloadService downloads() {
-        DownloadService local = downloads;
+    private HttpDownloader downloads() {
+        HttpDownloader local = downloads;
         if (local == null) {
             synchronized (this) {
                 if (downloads == null) {
-                    downloads = new DownloadService(
-                            new DownloadSettings(CONNECT_TIMEOUT_MS, READ_TIMEOUT_MS, USER_AGENT, true));
+                    downloads = new HttpDownloader(
+                            new DownloadOptions(CONNECT_TIMEOUT_MS, READ_TIMEOUT_MS, USER_AGENT, true));
                 }
                 local = downloads;
             }

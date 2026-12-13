@@ -68,6 +68,11 @@ final class LuaConfigWriter {
      */
     static void writeEnabled(File file, boolean enabled) throws IOException {
         String text = file.isFile() ? Files.readString(file.toPath(), StandardCharsets.UTF_8) : "";
+        // Windows 记事本可能带 UTF-8 BOM；不剥掉的话首行不是顶层 enabled，
+        // 会被当成“没有开关”再追加一条，文件里出现两个 enabled。
+        if (text.startsWith("﻿")) {
+            text = text.substring(1);
+        }
         String separator = text.contains("\r\n") ? "\r\n" : "\n";
         String plain = text.replace("\r\n", "\n");
 

@@ -7,14 +7,14 @@ import com.sun.net.httpserver.HttpServer;
 import org.leng.Lengbanlist;
 import org.leng.object.BanEntry;
 import org.leng.object.BanIpEntry;
-import org.leng.util.TimeUtils;
+import org.leng.util.TimeFormats;
 
 import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
 
 public class StatsController extends WebController {
 
-    public StatsController(Lengbanlist plugin, AuthManager authManager) {
+    public StatsController(Lengbanlist plugin, WebAuthManager authManager) {
         super(plugin, authManager);
     }
 
@@ -69,8 +69,8 @@ public class StatsController extends WebController {
             obj.addProperty("target", entry.getTarget());
             obj.addProperty("staff", entry.getStaff());
             obj.addProperty("reason", entry.getReason());
-            obj.addProperty("end_time", TimeUtils.timestampToReadable(entry.getTime()));
-            obj.addProperty("remaining", TimeUtils.getRemainingTime(entry.getTime()));
+            obj.addProperty("end_time", TimeFormats.formatTimestamp(entry.getTime()));
+            obj.addProperty("remaining", TimeFormats.formatRemainingTime(entry.getTime()));
             obj.addProperty("active", entry.isActive() && entry.getTime() > now);
             obj.addProperty("auto", entry.isAuto());
             recentBans.add(obj);

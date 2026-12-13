@@ -68,8 +68,13 @@ public record BanIpEntry(
 
     public String getStaff() { return staff; }
 
+    /** 封禁到期时间（毫秒时间戳）；永久封禁为 {@link Long#MAX_VALUE}。 */
+    public long getExpiresAtMillis() { return time; }
+
+    @Deprecated
     public long getTime() { return time; }
 
+    @Deprecated
     public long getEndTime() { return time; }
 
     public String getReason() { return reason; }

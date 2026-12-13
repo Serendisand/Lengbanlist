@@ -10,6 +10,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.logging.Logger;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class WarnCacheTest {
@@ -95,6 +96,12 @@ class WarnCacheTest {
 
         assertEquals(1, cache.get("Alice", true).size(), "查询失败不能返回空表，否则 LBAC 会误判为无警告");
         assertEquals(2, cache.get("Alice", false).size());
+        assertTrue(cache.isDegraded("Alice"), "失败要按玩家记降级，自动解封才能跳过");
+
+        loader.failing.set(false);
+        cache.invalidate("Alice");
+        cache.get("Alice", true);
+        assertFalse(cache.isDegraded("Alice"));
     }
 
     @Test

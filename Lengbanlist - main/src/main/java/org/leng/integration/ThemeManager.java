@@ -4,9 +4,9 @@ import org.bukkit.configuration.file.YamlConfiguration;
 import org.json.JSONArray;
 import org.json.JSONObject;
 import org.leng.Lengbanlist;
-import org.leng.net.DownloadService;
-import org.leng.net.DownloadSettings;
-import org.leng.util.SchedulerUtils;
+import org.leng.network.HttpDownloader;
+import org.leng.network.DownloadOptions;
+import org.leng.util.ServerScheduler;
 
 import java.io.File;
 import java.io.IOException;
@@ -51,10 +51,11 @@ public class ThemeManager {
     private volatile long bingFetchedAt;
     private final java.util.concurrent.atomic.AtomicBoolean bingFetching = new java.util.concurrent.atomic.AtomicBoolean();
 
-    private String backgroundType = "default";
-    private String backgroundUrl = "";
-    private String backgroundFile = "";
-    private Set<String> hiddenButtons = new HashSet<>();
+    // Web 请求线程读、主线程 reload 写，字段整体替换而不是原地修改，因此 volatile 足够。
+    private volatile String backgroundType = "default";
+    private volatile String backgroundUrl = "";
+    private volatile String backgroundFile = "";
+    private volatile Set<String> hiddenButtons = new HashSet<>();
 
     public ThemeManager(Lengbanlist plugin) {
         this.plugin = plugin;
@@ -112,7 +113,7 @@ public class ThemeManager {
         if (!bingFetching.compareAndSet(false, true)) {
             return;
         }
-        SchedulerUtils.runAsync(plugin, () -> {
+        ServerScheduler.runAsync(plugin, () -> {
             try {
                 refreshBingBackground();
             } catch (Throwable t) {
@@ -141,9 +142,19 @@ public class ThemeManager {
             return;
         }
         String name = BING_FILE_PREFIX + dayStamp() + extension;
+        Path target = Paths.get(webAssetsDir.getAbsolutePath(), name);
+        Path staged = target.resolveSibling(name + ".download");
         try {
-            Files.write(Paths.get(webAssetsDir.getAbsolutePath(), name), data);
+            // 上传/下载都先写临时文件再改名，避免 Web 线程读到半张图。
+            Files.write(staged, data);
+            try {
+                Files.move(staged, target, java.nio.file.StandardCopyOption.REPLACE_EXISTING,
+                        java.nio.file.StandardCopyOption.ATOMIC_MOVE);
+            } catch (java.nio.file.AtomicMoveNotSupportedException e) {
+                Files.move(staged, target, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+            }
         } catch (IOException e) {
+            try { Files.deleteIfExists(staged); } catch (IOException ignored) {}
             logger.warning("必应壁纸写入失败: " + e.getMessage());
             return;
         }
@@ -189,14 +200,14 @@ public class ThemeManager {
         }
     }
 
-    private DownloadService bingClient() {
-        return new DownloadService(
-                new DownloadSettings(BING_CONNECT_TIMEOUT_MS, BING_READ_TIMEOUT_MS, WALLPAPER_USER_AGENT, true));
+    private HttpDownloader bingClient() {
+        return new HttpDownloader(
+                new DownloadOptions(BING_CONNECT_TIMEOUT_MS, BING_READ_TIMEOUT_MS, WALLPAPER_USER_AGENT, true));
     }
 
     private String fetchBingImagePath() {
         String market = plugin.getConfig().getString("web.background.bing-market", "zh-CN");
-        try (DownloadService downloads = bingClient()) {
+        try (HttpDownloader downloads = bingClient()) {
             String body = downloads.get(BING_API + market, "application/json");
             if (body == null || body.trim().isEmpty()) {
                 return "";
@@ -217,14 +228,15 @@ public class ThemeManager {
     }
 
     private byte[] downloadBingImage(String url) {
-        try (DownloadService downloads = bingClient()) {
+        try (HttpDownloader downloads = bingClient()) {
             java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
             final long[] size = {0L};
             downloads.download(url, chunk -> {
                 size[0] += chunk.length;
-                if (size[0] <= MAX_BING_BYTES) {
-                    out.write(chunk, 0, chunk.length);
+                if (size[0] > MAX_BING_BYTES) {
+                    throw new IllegalStateException("必应壁纸超过 " + MAX_BING_BYTES + " 字节上限，已中断下载");
                 }
+                out.write(chunk, 0, chunk.length);
             }, total -> { });
             return out.toByteArray();
         } catch (Exception e) {
@@ -262,14 +274,17 @@ public class ThemeManager {
     }
 
     public void load() {
-        backgroundType = plugin.getConfig().getString(CFG_PREFIX + ".background-type", "default");
-        backgroundUrl = plugin.getConfig().getString(CFG_PREFIX + ".background-url", "");
-        backgroundFile = plugin.getConfig().getString(CFG_PREFIX + ".background-file", "");
+        String type = plugin.getConfig().getString(CFG_PREFIX + ".background-type", "default");
+        String url = plugin.getConfig().getString(CFG_PREFIX + ".background-url", "");
+        String file = plugin.getConfig().getString(CFG_PREFIX + ".background-file", "");
+        backgroundType = type == null || type.isBlank() ? "default" : type;
+        backgroundUrl = url == null ? "" : url;
+        backgroundFile = file == null ? "" : file;
         hiddenButtons = new HashSet<>(plugin.getConfig().getStringList(CFG_PREFIX + ".hidden-buttons"));
     }
 
     public void save() {
-        SchedulerUtils.runSync(plugin, () -> {
+        ServerScheduler.runSync(plugin, () -> {
             plugin.getConfig().set(CFG_PREFIX + ".background-type", backgroundType);
             plugin.getConfig().set(CFG_PREFIX + ".background-url", backgroundUrl);
             plugin.getConfig().set(CFG_PREFIX + ".background-file", backgroundFile);
@@ -335,7 +350,18 @@ public class ThemeManager {
 
         String safeName = UUID.randomUUID().toString().replace("-", "") + "." + ext;
         Path target = Paths.get(webAssetsDir.getAbsolutePath(), safeName);
-        Files.write(target, data);
+        // 先写临时文件再原子改名：Web 线程可能在写入过程中读到半张图。
+        Path staged = target.resolveSibling(safeName + ".upload");
+        Files.write(staged, data);
+        try {
+            Files.move(staged, target, java.nio.file.StandardCopyOption.REPLACE_EXISTING,
+                    java.nio.file.StandardCopyOption.ATOMIC_MOVE);
+        } catch (java.nio.file.AtomicMoveNotSupportedException e) {
+            Files.move(staged, target, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+        } catch (java.io.IOException e) {
+            Files.deleteIfExists(staged);
+            throw e;
+        }
 
         if (!backgroundFile.isEmpty() && !backgroundFile.equals(safeName)) {
             Path assetsRoot = webAssetsDir.toPath().toAbsolutePath().normalize();

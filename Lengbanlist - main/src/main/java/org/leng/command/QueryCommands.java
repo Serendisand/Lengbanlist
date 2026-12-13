@@ -8,9 +8,9 @@ import org.bukkit.OfflinePlayer;
 import org.leng.Lengbanlist;
 import org.leng.object.BanIpEntry;
 import org.leng.object.PlayerIdentity;
-import org.leng.util.IpMatcher;
-import org.leng.util.TimeUtils;
-import org.leng.util.Utils;
+import org.leng.util.IpPatternMatcher;
+import org.leng.util.MessageUtils;
+import org.leng.util.TimeFormats;
 import net.md_5.bungee.api.chat.ClickEvent;
 import net.md_5.bungee.api.chat.ComponentBuilder;
 import net.md_5.bungee.api.chat.HoverEvent;
@@ -28,11 +28,12 @@ import org.leng.object.MuteEntry;
 import org.leng.object.WarnEntry;
 import java.util.Comparator;
 import java.util.Map;
-import org.leng.integration.IpGeoLookup;
-import org.leng.service.PlayerIpService;
-import org.leng.util.SchedulerUtils;
+import org.leng.integration.IpGeoLocator;
+import org.leng.service.PlayerIpHistoryService;
+import org.leng.util.ServerScheduler;
 import java.net.InetSocketAddress;
-import org.leng.integration.GitHubUpdateChecker;
+import org.leng.integration.GitHubReleaseClient;
+import org.leng.service.UpdateScreenMessage;
 import java.lang.management.ManagementFactory;
 
 public final class QueryCommands {
@@ -47,24 +48,24 @@ public final class QueryCommands {
         }
 
         public boolean execute(CommandSender sender, String commandLabel, String[] args) {
-            if (!plugin.isFeatureEnabled("check")) {
-                plugin.sendFeatureDisabled(sender);
+            if (!plugin.isFeatureSwitchOn("check")) {
+                plugin.sendFeatureDisabledMessage(sender);
                 return true;
             }
 
             if (!sender.hasPermission("lengbanlist.check")) {
-                Utils.sendMessage(sender, plugin.prefix() + "§c你没有权限使用此命令。");
+                MessageUtils.sendMessage(sender, plugin.getMessagePrefix() + "§c你没有权限使用此命令。");
                 return true;
             }
 
             if (args.length < 1) {
-                Utils.sendMessage(sender, plugin.prefix() + "§c§l命令格式不对喵，正确格式：/check <玩家名/IP>");
+                MessageUtils.sendMessage(sender, plugin.getMessagePrefix() + "§c§l命令格式不对喵，正确格式：/check <玩家名/IP>");
                 return true;
             }
 
             String target = args[0];
 
-            if (IpMatcher.isValidIpOrCidrOrWildcard(target) || target.contains(":")) {
+            if (IpPatternMatcher.isValidIpOrCidrOrWildcard(target) || target.contains(":")) {
                 checkIpInfo(sender, target);
             } else {
                 checkPlayerInfo(sender, target);
@@ -83,9 +84,9 @@ public final class QueryCommands {
                 describePlayer(sender, playerName, online);
                 return;
             }
-            org.leng.util.PlayerProfileHelper.lookupAsync(playerName, player -> {
+            org.leng.util.PlayerProfileResolver.lookupAsync(playerName, player -> {
                 if (player == null) {
-                    Utils.sendMessage(sender, plugin.prefix() + "§c未找到玩家：" + playerName + "（离线查询不可用，请在 Folia 服务端查询在线玩家）");
+                    MessageUtils.sendMessage(sender, plugin.getMessagePrefix() + "§c未找到玩家：" + playerName + "（离线查询不可用，请在 Folia 服务端查询在线玩家）");
                     return;
                 }
                 describePlayer(sender, playerName, player);
@@ -95,7 +96,7 @@ public final class QueryCommands {
         private void describePlayer(CommandSender sender, String playerName, OfflinePlayer player) {
             String uuid = player.getUniqueId().toString();
             long lastLogin = player.getLastPlayed();
-            String lastLoginTime = lastLogin == 0 ? "从未登录" : TimeUtils.timestampToReadable(lastLogin);
+            String lastLoginTime = lastLogin == 0 ? "从未登录" : TimeFormats.formatTimestamp(lastLogin);
             boolean isMuted = plugin.getMuteManager().isPlayerMuted(playerName);
             boolean isBanned = plugin.getBanManager().isPlayerBanned(playerName)
                     || plugin.getBanManager().isPlayerBannedByUuid(uuid);
@@ -103,36 +104,36 @@ public final class QueryCommands {
 
             String specialTag = "a5dc2127-d472-4c87-90b6-0b9fff386236".equals(uuid) ? "§c[DEV] " : "";
 
-            Utils.sendMessage(sender, plugin.prefix() + "§a玩家信息：");
-            Utils.sendMessage(sender, plugin.prefix() + "§b玩家名: " + specialTag + playerName);
-            Utils.sendMessage(sender, plugin.prefix() + "§bUUID: " + uuid);
+            MessageUtils.sendMessage(sender, plugin.getMessagePrefix() + "§a玩家信息：");
+            MessageUtils.sendMessage(sender, plugin.getMessagePrefix() + "§b玩家名: " + specialTag + playerName);
+            MessageUtils.sendMessage(sender, plugin.getMessagePrefix() + "§bUUID: " + uuid);
             showIdentityNames(sender, uuid, playerName);
-            Utils.sendMessage(sender, plugin.prefix() + "§b最后登录时间: " + lastLoginTime);
-            Utils.sendMessage(sender, plugin.prefix() + "§b是否禁言: " + (isMuted ? "是" : "否"));
-            Utils.sendMessage(sender, plugin.prefix() + "§b是否封禁: " + (isBanned ? "是" : "否"));
-            Utils.sendMessage(sender, plugin.prefix() + "§b是否是OP: " + (isOp ? "是" : "否"));
+            MessageUtils.sendMessage(sender, plugin.getMessagePrefix() + "§b最后登录时间: " + lastLoginTime);
+            MessageUtils.sendMessage(sender, plugin.getMessagePrefix() + "§b是否禁言: " + (isMuted ? "是" : "否"));
+            MessageUtils.sendMessage(sender, plugin.getMessagePrefix() + "§b是否封禁: " + (isBanned ? "是" : "否"));
+            MessageUtils.sendMessage(sender, plugin.getMessagePrefix() + "§b是否是OP: " + (isOp ? "是" : "否"));
             Player online = plugin.getServer().getPlayerExact(playerName);
             if (online != null) {
                 org.leng.object.FreezeEntry freeze = plugin.getFreezeManager().get(online);
                 if (freeze != null) {
-                    Utils.sendMessage(sender, plugin.prefix() + "§b冻结状态: §c已冻结 §7(处理人 " + freeze.staff() + "，理由：" + freeze.reason() + ")");
+                    MessageUtils.sendMessage(sender, plugin.getMessagePrefix() + "§b冻结状态: §c已冻结 §7(处理人 " + freeze.staff() + "，理由：" + freeze.reason() + ")");
                 }
                 if (plugin.isVanished(online)) {
-                    Utils.sendMessage(sender, plugin.prefix() + "§b隐身状态: §d隐身中");
+                    MessageUtils.sendMessage(sender, plugin.getMessagePrefix() + "§b隐身状态: §d隐身中");
                 }
             }
 
-            if (plugin.isFeatureEnabled("ip-association")) {
-                Utils.sendMessage(sender, "§7--- §cIP关联信息 §7---");
+            if (plugin.isFeatureSwitchOn("ip-association")) {
+                MessageUtils.sendMessage(sender, "§7--- §cIP关联信息 §7---");
                 List<String[]> ipHistory = plugin.getIpAssociationManager().getPlayerIps(playerName);
                 Set<String> ownNames = plugin.getIpAssociationManager().ownNames(uuid);
                 ownNames.add(playerName.toLowerCase(Locale.ROOT));
                 if (ipHistory.isEmpty()) {
-                    Utils.sendMessage(sender, plugin.prefix() + "§e暂无 IP 记录");
+                    MessageUtils.sendMessage(sender, plugin.getMessagePrefix() + "§e暂无 IP 记录");
                 } else {
                     for (String[] record : ipHistory) {
                         String ip = record[0];
-                        String firstSeen = TimeUtils.timestampToReadable(Long.parseLong(record[1]));
+                        String firstSeen = TimeFormats.formatTimestamp(Long.parseLong(record[1]));
                         List<String> others = new ArrayList<>();
                         for (String ap : plugin.getDatabaseManager().getPlayersByIpFromHistory(ip)) {
                             if (!ownNames.contains(ap.toLowerCase(Locale.ROOT))) {
@@ -144,7 +145,7 @@ public final class QueryCommands {
                         if (!others.isEmpty()) {
                             line.append(" §c关联: §f").append(String.join(" ", others));
                         }
-                        Utils.sendMessage(sender, plugin.prefix() + line.toString());
+                        MessageUtils.sendMessage(sender, plugin.getMessagePrefix() + line.toString());
                     }
                 }
             }
@@ -164,7 +165,7 @@ public final class QueryCommands {
                 return;
             }
             if (!identity.name().isEmpty() && !identity.name().equalsIgnoreCase(playerName)) {
-                Utils.sendMessage(sender, plugin.prefix() + "§b当前名: §f" + identity.name());
+                MessageUtils.sendMessage(sender, plugin.getMessagePrefix() + "§b当前名: §f" + identity.name());
             }
             List<String> aliases = new ArrayList<>();
             for (String name : identity.knownNames()) {
@@ -173,60 +174,60 @@ public final class QueryCommands {
                 }
             }
             if (!aliases.isEmpty()) {
-                Utils.sendMessage(sender, plugin.prefix() + "§b曾用名: §f" + String.join("§7, §f", aliases));
+                MessageUtils.sendMessage(sender, plugin.getMessagePrefix() + "§b曾用名: §f" + String.join("§7, §f", aliases));
             }
         }
 
         private void checkIpInfo(CommandSender sender, String ip) {
 
-            if (!IpMatcher.isValidIpOrCidrOrWildcard(ip)) {
-                Utils.sendMessage(sender, plugin.prefix() + "§c这不是合法的 IP 地址: §f" + ip);
+            if (!IpPatternMatcher.isValidIpOrCidrOrWildcard(ip)) {
+                MessageUtils.sendMessage(sender, plugin.getMessagePrefix() + "§c这不是合法的 IP 地址: §f" + ip);
                 return;
             }
-            String normalized = IpMatcher.normalizeIpOrCidr(ip);
+            String normalized = IpPatternMatcher.normalizeIpOrCidr(ip);
             if (normalized != null) ip = normalized;
 
             boolean isBanned = plugin.getBanManager().isIpBanned(ip);
-            if (IpMatcher.isIp(ip) && plugin.getBanManager().isIpBannedByCidr(ip)) {
+            if (IpPatternMatcher.isIp(ip) && plugin.getBanManager().isIpBannedByCidr(ip)) {
                 isBanned = true;
             }
             List<String> associatedPlayers = plugin.getDatabaseManager().getPlayersByIpFromHistory(ip);
 
-            Utils.sendMessage(sender, plugin.prefix() + "§aIP信息：");
-            Utils.sendMessage(sender, plugin.prefix() + "§bIP: " + ip);
-            Utils.sendMessage(sender, plugin.prefix() + "§b是否封禁: " + (isBanned ? "是" : "否"));
+            MessageUtils.sendMessage(sender, plugin.getMessagePrefix() + "§aIP信息：");
+            MessageUtils.sendMessage(sender, plugin.getMessagePrefix() + "§bIP: " + ip);
+            MessageUtils.sendMessage(sender, plugin.getMessagePrefix() + "§b是否封禁: " + (isBanned ? "是" : "否"));
 
-            if (IpMatcher.isIp(ip)) {
+            if (IpPatternMatcher.isIp(ip)) {
                 for (BanIpEntry entry : plugin.getBanManager().getBanIpList()) {
-                    if (IpMatcher.isCidrLike(entry.getIp()) && IpMatcher.cidrMatches(ip, entry.getIp())) {
-                        Utils.sendMessage(sender, plugin.prefix() + "§c命中网段封禁: §f" + entry.getIp() + " §7原因: " + entry.getReason() + " §7解封时间: " + TimeUtils.timestampToReadable(entry.getTime()));
+                    if (IpPatternMatcher.isCidrLike(entry.getIp()) && IpPatternMatcher.cidrMatches(ip, entry.getIp())) {
+                        MessageUtils.sendMessage(sender, plugin.getMessagePrefix() + "§c命中网段封禁: §f" + entry.getIp() + " §7原因: " + entry.getReason() + " §7解封时间: " + TimeFormats.formatTimestamp(entry.getTime()));
                     }
                 }
             }
 
-            Utils.sendMessage(sender, plugin.prefix() + "§b关联玩家: " + (associatedPlayers.isEmpty() ? "无" : String.join(", ", associatedPlayers)));
+            MessageUtils.sendMessage(sender, plugin.getMessagePrefix() + "§b关联玩家: " + (associatedPlayers.isEmpty() ? "无" : String.join(", ", associatedPlayers)));
         }
 
         private void showSponsorInfo(CommandSender sender) {
             if (sender instanceof Player) {
                 Player player = (Player) sender;
 
-                TextComponent sponsorButton = new TextComponent(plugin.prefix() + "§6支持作者，让他更有动力开发插件！§b[§a点击赞助§b]");
+                TextComponent sponsorButton = new TextComponent(plugin.getMessagePrefix() + "§6支持作者，让他更有动力开发插件！§b[§a点击赞助§b]");
                 sponsorButton.setHoverEvent(new HoverEvent(net.md_5.bungee.api.chat.HoverEvent.Action.SHOW_TEXT,
                         new ComponentBuilder("§a点击支持作者§bawa").create()));
                 sponsorButton.setClickEvent(new ClickEvent(ClickEvent.Action.OPEN_URL, "https://afdian.com/a/lengmc"));
 
                 player.spigot().sendMessage(sponsorButton);
 
-                Utils.sendMessage(player, plugin.prefix() + "§b请我喝杯奶茶：￥20.00 CNY/月 - 加入感谢名单，优先反馈");
-                Utils.sendMessage(player, plugin.prefix() + "§bBETA权限组：￥50.00 CNY/月 - 解锁高级功能，优先支持");
-                Utils.sendMessage(player, plugin.prefix() + "§b一次性打赏：任意金额 - 表达你的支持");
+                MessageUtils.sendMessage(player, plugin.getMessagePrefix() + "§b请我喝杯奶茶：￥20.00 CNY/月 - 加入感谢名单，优先反馈");
+                MessageUtils.sendMessage(player, plugin.getMessagePrefix() + "§bBETA权限组：￥50.00 CNY/月 - 解锁高级功能，优先支持");
+                MessageUtils.sendMessage(player, plugin.getMessagePrefix() + "§b一次性打赏：任意金额 - 表达你的支持");
             } else {
 
-                Utils.sendMessage(sender, plugin.prefix() + "§6支持作者，让他更有动力开发插件！§b[§a点击赞助§b] §c(https://afdian.com/a/lengmc)");
-                Utils.sendMessage(sender, plugin.prefix() + "§b请我喝杯奶茶：￥20.00 CNY/月 - 加入感谢名单，优先反馈");
-                Utils.sendMessage(sender, plugin.prefix() + "§bBETA权限组：￥50.00 CNY/月 - 解锁高级功能，优先支持");
-                Utils.sendMessage(sender, plugin.prefix() + "§b一次性打赏：任意金额 - 表达你的支持");
+                MessageUtils.sendMessage(sender, plugin.getMessagePrefix() + "§6支持作者，让他更有动力开发插件！§b[§a点击赞助§b] §c(https://afdian.com/a/lengmc)");
+                MessageUtils.sendMessage(sender, plugin.getMessagePrefix() + "§b请我喝杯奶茶：￥20.00 CNY/月 - 加入感谢名单，优先反馈");
+                MessageUtils.sendMessage(sender, plugin.getMessagePrefix() + "§bBETA权限组：￥50.00 CNY/月 - 解锁高级功能，优先支持");
+                MessageUtils.sendMessage(sender, plugin.getMessagePrefix() + "§b一次性打赏：任意金额 - 表达你的支持");
             }
         }
     }
@@ -254,26 +255,26 @@ public final class QueryCommands {
 
         @Override
         public boolean onCommand(CommandSender sender, Command command, String label, String[] args) {
-            if (!plugin.isFeatureEnabled("history")) {
-                plugin.sendFeatureDisabled(sender);
+            if (!plugin.isFeatureSwitchOn("history")) {
+                plugin.sendFeatureDisabledMessage(sender);
                 return true;
             }
             if (!sender.hasPermission("lengbanlist.history")) {
-                Utils.sendMessage(sender, plugin.prefix() + "§c你没有权限使用此命令。");
+                MessageUtils.sendMessage(sender, plugin.getMessagePrefix() + "§c你没有权限使用此命令。");
                 return true;
             }
             if (args.length < 1) {
-                Utils.sendMessage(sender, plugin.prefix() + "§c用法喵: /" + label + " <玩家名/IP>");
+                MessageUtils.sendMessage(sender, plugin.getMessagePrefix() + "§c用法喵: /" + label + " <玩家名/IP>");
                 return true;
             }
 
             String target = args[0];
-            String normalizedTarget = IpMatcher.normalizeIpOrCidr(target);
+            String normalizedTarget = IpPatternMatcher.normalizeIpOrCidr(target);
             if (normalizedTarget != null) target = normalizedTarget;
 
             List<HistoryEntry> raw = new ArrayList<>();
 
-            boolean isIp = IpMatcher.looksLikeIp(target);
+            boolean isIp = IpPatternMatcher.looksLikeIp(target);
 
             if (!isIp) {
                 showKnownNames(sender, target);
@@ -311,9 +312,9 @@ public final class QueryCommands {
 
             if (entries.isEmpty()) {
                 if (isIp) {
-                    Utils.sendMessage(sender, plugin.prefix() + "§7该IP暂无封禁记录。");
+                    MessageUtils.sendMessage(sender, plugin.getMessagePrefix() + "§7该IP暂无封禁记录。");
                 } else {
-                    Utils.sendMessage(sender, plugin.prefix() + "§7该玩家暂无处罚记录。");
+                    MessageUtils.sendMessage(sender, plugin.getMessagePrefix() + "§7该玩家暂无处罚记录。");
                 }
                 return true;
             }
@@ -321,7 +322,7 @@ public final class QueryCommands {
             Model model = ModelManager.getInstance().getCurrentModel();
             String result = model.getHistory(target, entries);
             for (String line : result.split("\n")) {
-                Utils.sendMessage(sender, line);
+                MessageUtils.sendMessage(sender, line);
             }
             return true;
         }
@@ -340,7 +341,7 @@ public final class QueryCommands {
                 }
             }
             if (!aliases.isEmpty()) {
-                Utils.sendMessage(sender, plugin.prefix() + "§b曾用名: §f" + String.join("§7, §f", aliases));
+                MessageUtils.sendMessage(sender, plugin.getMessagePrefix() + "§b曾用名: §f" + String.join("§7, §f", aliases));
             }
         }
 
@@ -365,12 +366,12 @@ public final class QueryCommands {
                         boolean expired = b.isExpired();
                         boolean permanent = b.getTime() == Long.MAX_VALUE;
                         String durationPart = startTime > 0
-                                ? " §7| 封禁时长: §e" + TimeUtils.formatIssuedDuration(startTime, b.getTime()) : "";
+                                ? " §7| 封禁时长: §e" + TimeFormats.formatDurationBetween(startTime, b.getTime()) : "";
                         if (inactive || expired) {
-                            String expiryAt = permanent ? "永久" : TimeUtils.timestampToReadable(b.getTime());
+                            String expiryAt = permanent ? "永久" : TimeFormats.formatTimestamp(b.getTime());
                             return "§7- §c封禁 §7| §a已过期 §7| 过期时间: §f" + expiryAt + durationPart + " §7| 处理人: §b" + b.getStaff() + " §7| 原因: §f" + b.getReason();
                         }
-                        String expiryStr = permanent ? "永久" : TimeUtils.timestampToReadable(b.getTime());
+                        String expiryStr = permanent ? "永久" : TimeFormats.formatTimestamp(b.getTime());
                         return "§7- §c封禁 §7| 处理人: §b" + b.getStaff() + " §7| 封禁至: §f" + expiryStr + durationPart + " §7| 原因: §f" + b.getReason();
                     }
                     case "ipban": {
@@ -379,24 +380,24 @@ public final class QueryCommands {
                         boolean expired = b.isExpired();
                         boolean permanent = b.getTime() == Long.MAX_VALUE;
                         String durationPart = startTime > 0
-                                ? " §7| 封禁时长: §e" + TimeUtils.formatIssuedDuration(startTime, b.getTime()) : "";
+                                ? " §7| 封禁时长: §e" + TimeFormats.formatDurationBetween(startTime, b.getTime()) : "";
                         if (inactive || expired) {
-                            String expiryAt = permanent ? "永久" : TimeUtils.timestampToReadable(b.getTime());
+                            String expiryAt = permanent ? "永久" : TimeFormats.formatTimestamp(b.getTime());
                             return "§7- §cIP封禁 §7| §a已过期 §7| 过期时间: §f" + expiryAt + durationPart + " §7| 处理人: §b" + b.getStaff() + " §7| 原因: §f" + b.getReason();
                         }
-                        String expiryStr = permanent ? "永久" : TimeUtils.timestampToReadable(b.getTime());
+                        String expiryStr = permanent ? "永久" : TimeFormats.formatTimestamp(b.getTime());
                         return "§7- §cIP封禁 §7| 处理人: §b" + b.getStaff() + " §7| 封禁至: §f" + expiryStr + durationPart + " §7| 原因: §f" + b.getReason();
                     }
                     case "mute": {
                         MuteEntry m = (MuteEntry) data;
                         String durationPart = startTime > 0
-                                ? " §7| 禁言时长: §e" + TimeUtils.formatIssuedDuration(startTime, m.getTime()) : "";
-                        return "§7- §c禁言 §7| 处理人: §b" + m.getStaff() + " §7| 解禁时间: §f" + TimeUtils.timestampToReadable(m.getTime()) + durationPart + " §7| 原因: §f" + m.getReason();
+                                ? " §7| 禁言时长: §e" + TimeFormats.formatDurationBetween(startTime, m.getTime()) : "";
+                        return "§7- §c禁言 §7| 处理人: §b" + m.getStaff() + " §7| 解禁时间: §f" + TimeFormats.formatTimestamp(m.getTime()) + durationPart + " §7| 原因: §f" + m.getReason();
                     }
                     case "warn": {
                         WarnEntry w = (WarnEntry) data;
                         String status = w.isRevoked() ? "§a是" : "§c否";
-                        return "§7- §e警告 §7| 是否撤销: " + status + " §7| 处理人: §b" + w.getStaff() + " §7| 时间: §f" + TimeUtils.timestampToReadable(w.getTime()) + " §7| 原因: §f" + w.getReason();
+                        return "§7- §e警告 §7| 是否撤销: " + status + " §7| 处理人: §b" + w.getStaff() + " §7| 时间: §f" + TimeFormats.formatTimestamp(w.getTime()) + " §7| 原因: §f" + w.getReason();
                     }
                     default:
                         return "";
@@ -407,17 +408,17 @@ public final class QueryCommands {
 
     public static final class GetIp implements CommandExecutor {
         private final Lengbanlist plugin;
-        private final IpGeoLookup ipGeoLookup;
+        private final IpGeoLocator ipGeoLookup;
 
         public GetIp(Lengbanlist plugin) {
             this.plugin = plugin;
-            this.ipGeoLookup = new IpGeoLookup(plugin);
+            this.ipGeoLookup = new IpGeoLocator(plugin);
         }
 
         @Override
         public boolean onCommand(CommandSender sender, Command command, String label, String[] args) {
             if (!sender.hasPermission("lengbanlist.getip")) {
-                sender.sendMessage(plugin.prefix() + "§c你没有权限使用该命令！");
+                sender.sendMessage(plugin.getMessagePrefix() + "§c你没有权限使用该命令！");
                 return true;
             }
 
@@ -426,12 +427,12 @@ public final class QueryCommands {
                     Player player = (Player) sender;
                     java.net.InetSocketAddress addr = player.getAddress();
                     if (addr == null || addr.getAddress() == null) {
-                        sender.sendMessage(plugin.prefix() + "§c无法获取你的地址");
+                        sender.sendMessage(plugin.getMessagePrefix() + "§c无法获取你的地址");
                         return true;
                     }
                     showIpLocation(player, addr.getAddress().getHostAddress(), "你");
                 } else {
-                    sender.sendMessage(plugin.prefix() + "§c请指定一个玩家名称，例如: /lban getip <玩家名称>");
+                    sender.sendMessage(plugin.getMessagePrefix() + "§c请指定一个玩家名称，例如: /lban getip <玩家名称>");
                 }
             } else {
 
@@ -439,14 +440,14 @@ public final class QueryCommands {
                 if (targetPlayer != null) {
                     java.net.InetSocketAddress addr = targetPlayer.getAddress();
                     if (addr == null || addr.getAddress() == null) {
-                        sender.sendMessage(plugin.prefix() + "§c该玩家没有可用地址");
+                        sender.sendMessage(plugin.getMessagePrefix() + "§c该玩家没有可用地址");
                         return true;
                     }
                     showIpLocation(sender, addr.getAddress().getHostAddress(), "玩家 " + targetPlayer.getName());
                 } else {
-                    String cachedIp = PlayerIpService.getIP(args[0]);
+                    String cachedIp = PlayerIpHistoryService.getPlayerIp(args[0]);
                     if (cachedIp == null) {
-                        sender.sendMessage(plugin.prefix() + "§c未找到玩家：" + args[0]);
+                        sender.sendMessage(plugin.getMessagePrefix() + "§c未找到玩家：" + args[0]);
                         return true;
                     }
                     showIpLocation(sender, cachedIp, "玩家 " + args[0]);
@@ -457,26 +458,26 @@ public final class QueryCommands {
 
         private void showIpLocation(CommandSender sender, String ip, String who) {
             if (isLocalIp(ip)) {
-                sender.sendMessage(plugin.prefix() + "§e" + who + " 的 IP 为 " + ip + "（本地/局域网地址，无法查询地理位置）");
+                sender.sendMessage(plugin.getMessagePrefix() + "§e" + who + " 的 IP 为 " + ip + "（本地/局域网地址，无法查询地理位置）");
                 return;
             }
             getPlayerLocationAsync(ip, sender, location -> {
                 if (location != null) {
-                    sender.sendMessage(plugin.prefix() + "§a" + who + " 的 IP 地理位置为：§e" + location);
+                    sender.sendMessage(plugin.getMessagePrefix() + "§a" + who + " 的 IP 地理位置为：§e" + location);
                 } else {
-                    sender.sendMessage(plugin.prefix() + "§c无法获取 " + who + " 的 IP 地理位置信息！");
+                    sender.sendMessage(plugin.getMessagePrefix() + "§c无法获取 " + who + " 的 IP 地理位置信息！");
                 }
             });
         }
 
         private boolean isLocalIp(String ip) {
-            return ip == null || IpMatcher.isPrivateOrReserved(ip);
+            return ip == null || IpPatternMatcher.isPrivateOrReserved(ip);
         }
 
         private void getPlayerLocationAsync(String ip, CommandSender sender, java.util.function.Consumer<String> callback) {
-            SchedulerUtils.runAsync(plugin, () -> {
+            ServerScheduler.runAsync(plugin, () -> {
                 String locationInfo = ipGeoLookup.lookup(ip);
-                SchedulerUtils.runTask(plugin, sender, () -> callback.accept(locationInfo));
+                ServerScheduler.runTask(plugin, sender, () -> callback.accept(locationInfo));
             });
         }
     }
@@ -490,13 +491,13 @@ public final class QueryCommands {
 
         @Override
         public boolean onCommand(CommandSender sender, Command command, String label, String[] args) {
-            if (!plugin.isFeatureEnabled("info")) {
-                plugin.sendFeatureDisabled(sender);
+            if (!plugin.isFeatureSwitchOn("info")) {
+                plugin.sendFeatureDisabledMessage(sender);
                 return true;
             }
 
             if (!sender.hasPermission("lengbanlist.info")) {
-                Utils.sendMessage(sender, plugin.prefix() + "§c你没有权限使用此命令。");
+                MessageUtils.sendMessage(sender, plugin.getMessagePrefix() + "§c你没有权限使用此命令。");
                 return true;
             }
 
@@ -517,27 +518,29 @@ public final class QueryCommands {
             String serverName = plugin.getServerName();
             infoMessage.append("§7本服标识：§b").append(serverName.isEmpty() ? "未设置" : serverName)
                     .append(" §7| §b存储：").append(plugin.getDatabaseManager().getDatabaseProductName()).append("\n");
-            infoMessage.append("§7隐身中：§b").append(plugin.vanishedCount())
+            infoMessage.append("§7隐身中：§b").append(plugin.getVanishedPlayerCount())
                     .append(" §7| §b冻结中：§b").append(plugin.getFreezeManager().count()).append("\n");
 
             if (plugin.isUpdateCheckEnabled()) {
-                GitHubUpdateChecker.getLatestReleaseVersionAsync(plugin).thenAccept(latestVersion ->
+                GitHubReleaseClient.getLatestReleaseSummaryAsync(plugin, plugin.getDescription().getVersion())
+                        .thenAccept(summary ->
                         // 回调在 CompletableFuture 的线程上，回消息前必须切回发送者所属线程
-                        SchedulerUtils.runTask(plugin, sender, () -> {
+                        ServerScheduler.runTask(plugin, sender, () -> {
                             String message;
-                            if (latestVersion == null) {
+                            if (summary == null) {
                                 message = "§c检查更新失败，请检查网络连接或稍后再试。\n";
-                            } else if (GitHubUpdateChecker.compareVersions(plugin.getDescription().getVersion(), latestVersion) < 0) {
-                                message = "§a发现新版本：§e" + latestVersion + "§a，当前版本：§e" + plugin.getDescription().getVersion() + "\n" +
-                                         "§b更新地址：§e" + GitHubUpdateChecker.RELEASES_URL + "\n";
+                            } else if (GitHubReleaseClient.compareVersions(
+                                    plugin.getDescription().getVersion(), summary.version()) < 0) {
+                                message = UpdateScreenMessage.noticeLines(plugin, summary) + "\n" +
+                                        "§b更新地址：§e" + summary.pageUrl() + "\n";
                             } else {
                                 message = "§a你正在使用最新版本：§e" + plugin.getDescription().getVersion() + "\n";
                             }
-                            Utils.sendMessage(sender, infoMessage.toString() + message);
+                            MessageUtils.sendMessage(sender, infoMessage.toString() + message);
                         }));
             } else {
                 infoMessage.append("§a更新检查已禁用\n");
-                Utils.sendMessage(sender, infoMessage.toString());
+                MessageUtils.sendMessage(sender, infoMessage.toString());
             }
 
             return true;

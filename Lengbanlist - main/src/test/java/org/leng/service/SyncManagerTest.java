@@ -67,7 +67,9 @@ class SyncManagerTest {
         assertEquals(14L, sync.getCursor());
         assertEquals(4L, sync.getAppliedEvents());
         verify(db).reloadBanCache();
-        verify(muteManager).invalidate("bob");
+        // 禁言事件走全量缓存重载：IP 目标的 isIpMuted 没有 DB 兜底，
+        // 只清单个 target 会漏掉别的服新加的 IP 禁言。
+        verify(muteManager).reloadMuteCache();
         verify(db).invalidateWarn("Carol");
         verify(freezeManager).reload();
         assertTrue(sync.getLastError().isEmpty());

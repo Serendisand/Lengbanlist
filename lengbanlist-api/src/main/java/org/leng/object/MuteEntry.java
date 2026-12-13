@@ -16,8 +16,13 @@ public record MuteEntry(
         Objects.requireNonNull(reason, "Reason cannot be null");
     }
 
+    /** 禁言到期时间（毫秒时间戳）；永久禁言为 {@link Long#MAX_VALUE}。 */
+    public long getExpiresAtMillis() { return time; }
+
+    @Deprecated
     public long getEndTime() { return time; }
 
+    @Deprecated
     public long getTime() { return time; }
 
     /** 是否为永久禁言。 */

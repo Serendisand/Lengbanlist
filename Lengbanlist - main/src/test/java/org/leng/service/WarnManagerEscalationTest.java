@@ -4,7 +4,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.leng.Lengbanlist;
-import org.leng.util.TimeUtils;
+import org.leng.util.TimeFormats;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
@@ -27,26 +27,26 @@ class WarnManagerEscalationTest {
 
     @Test
     void calculateBanDuration_firstOffense_isOneDay() {
-        assertEquals(TimeUtils.daysToMillis(1), manager.calculateBanDuration(1));
+        assertEquals(TimeFormats.daysToMillis(1), manager.calculateBanDuration(1));
     }
 
     @Test
     void calculateBanDuration_progressionEscalates() {
-        assertEquals(TimeUtils.daysToMillis(7), manager.calculateBanDuration(2));
-        assertEquals(TimeUtils.daysToMillis(30), manager.calculateBanDuration(3));
-        assertEquals(TimeUtils.daysToMillis(90), manager.calculateBanDuration(4));
-        assertEquals(TimeUtils.daysToMillis(180), manager.calculateBanDuration(5));
+        assertEquals(TimeFormats.daysToMillis(7), manager.calculateBanDuration(2));
+        assertEquals(TimeFormats.daysToMillis(30), manager.calculateBanDuration(3));
+        assertEquals(TimeFormats.daysToMillis(90), manager.calculateBanDuration(4));
+        assertEquals(TimeFormats.daysToMillis(180), manager.calculateBanDuration(5));
     }
 
     @Test
     void calculateBanDuration_afterFiveOffenses_capsAtOneYear() {
-        assertEquals(TimeUtils.daysToMillis(365), manager.calculateBanDuration(6));
-        assertEquals(TimeUtils.daysToMillis(365), manager.calculateBanDuration(100));
+        assertEquals(TimeFormats.daysToMillis(365), manager.calculateBanDuration(6));
+        assertEquals(TimeFormats.daysToMillis(365), manager.calculateBanDuration(100));
     }
 
     @Test
     void calculateBanDuration_zeroOrNegative_isOneYear() {
-        assertEquals(TimeUtils.daysToMillis(365), manager.calculateBanDuration(0));
-        assertEquals(TimeUtils.daysToMillis(365), manager.calculateBanDuration(-1));
+        assertEquals(TimeFormats.daysToMillis(365), manager.calculateBanDuration(0));
+        assertEquals(TimeFormats.daysToMillis(365), manager.calculateBanDuration(-1));
     }
 }

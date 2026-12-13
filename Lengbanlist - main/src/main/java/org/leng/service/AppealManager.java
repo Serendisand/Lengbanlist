@@ -6,7 +6,7 @@ import org.leng.Lengbanlist;
 import org.leng.object.AppealEntry;
 import org.leng.object.BanEntry;
 import org.leng.object.PlayerIdentity;
-import org.leng.util.Utils;
+import org.leng.util.MessageUtils;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -27,7 +27,7 @@ public class AppealManager {
     }
 
     public boolean isEnabled() {
-        return plugin.isFeatureEnabled("appeal") && plugin.getConfig().getBoolean("appeal.enabled", true);
+        return plugin.isFeatureSwitchOn("appeal") && plugin.getConfig().getBoolean("appeal.enabled", true);
     }
 
     public boolean isPublicEnabled() {
@@ -56,7 +56,8 @@ public class AppealManager {
             return new Precheck(false, "该服务器未开放网页申诉", "", "", 0L, "");
         }
         String player = rawPlayer == null ? "" : rawPlayer.trim();
-        if (player.isEmpty() || !player.matches("[A-Za-z0-9_]{3,16}")) {
+        // 允许一个前导点：Geyser/Floodgate 的基岩版玩家名默认形如 .Steve。
+        if (player.isEmpty() || !player.matches("\\.?[A-Za-z0-9_]{3,16}")) {
             return new Precheck(false, "请输入正确的玩家名", "", "", 0L, "");
         }
         DatabaseManager db = plugin.getDatabaseManager();
@@ -109,7 +110,10 @@ public class AppealManager {
         AppealEntry entry = new AppealEntry(UUID.randomUUID().toString(), pending.banId(), pending.player(),
                 identity.uuid(), contactText, body, AppealEntry.STATUS_PENDING, now, "", 0L, "",
                 UUID.randomUUID().toString(), false);
-        db.upsertAppeal(entry);
+        if (!db.upsertAppeal(entry)) {
+            plugin.getLogger().warning("申诉写入数据库失败: target=" + pending.player());
+            return new Submit(false, "申诉保存失败，请稍后再试", "");
+        }
         plugin.getAuditManager().log("申诉提交", pending.player(), pending.player(), body);
         notifyWebhook("申诉", pending.player(), pending.player(), body);
         return new Submit(true, "", entry.ticket());
@@ -138,7 +142,11 @@ public class AppealManager {
         }
         String reply = response == null ? "" : response.trim();
         if (approve) {
-            BanEntry ban = db.getBan(entry.target());
+            // 玩家可能改过名：封禁记录仍挂在旧名下，优先按申诉里记录的 UUID 找。
+            BanEntry ban = entry.uuid().isEmpty() ? null : db.getBanByUuid(entry.uuid());
+            if (ban == null) {
+                ban = db.getBan(entry.target());
+            }
             if (ban == null || ban.getTime() <= System.currentTimeMillis()) {
                 return false;
             }
@@ -148,7 +156,13 @@ public class AppealManager {
                 return false;
             }
         }
-        db.upsertAppeal(entry.handled(operator, approve ? AppealEntry.STATUS_APPROVED : AppealEntry.STATUS_REJECTED, reply, System.currentTimeMillis()));
+        AppealEntry handled = entry.handled(operator, approve ? AppealEntry.STATUS_APPROVED : AppealEntry.STATUS_REJECTED, reply, System.currentTimeMillis());
+        if (!db.upsertAppeal(handled)) {
+            // 封禁已经解除，不能假装整件事没发生；但状态没落库必须留下痕迹，
+            // 否则管理员会在待处理列表里看到一条“处理不掉”的旧申诉。
+            plugin.getLogger().severe("申诉状态写入数据库失败（封禁变更已执行）: id=" + id
+                    + ", target=" + entry.target() + ", approve=" + approve);
+        }
         String action = approve ? "申诉通过" : "申诉驳回";
         plugin.getAuditManager().log(action, operator, entry.target(), reply);
         notifyWebhook(action, operator, entry.target(), reply);
@@ -178,9 +192,9 @@ public class AppealManager {
         if (online == null) {
             return;
         }
-        String message = plugin.prefix() + (approve ? "§a你的申诉已通过，封禁已解除" : "§c你的申诉未通过")
+        String message = plugin.getMessagePrefix() + (approve ? "§a你的申诉已通过，封禁已解除" : "§c你的申诉未通过")
                 + (response.isEmpty() ? "" : "§7：§f" + response);
-        Utils.sendMessage(online, message);
+        MessageUtils.sendMessage(online, message);
     }
 
     private void notifyWebhook(String action, String actor, String target, String reason) {

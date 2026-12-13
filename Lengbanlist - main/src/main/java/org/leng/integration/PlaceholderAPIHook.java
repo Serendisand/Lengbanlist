@@ -5,7 +5,7 @@ import org.bukkit.OfflinePlayer;
 import org.leng.Lengbanlist;
 import org.leng.object.BanEntry;
 import org.leng.object.WarnEntry;
-import org.leng.util.TimeUtils;
+import org.leng.util.TimeFormats;
 
 import java.util.List;
 import java.util.Locale;
@@ -145,7 +145,7 @@ public class PlaceholderAPIHook extends PlaceholderExpansion {
         if (target == null) return "无";
         BanEntry ban = plugin.getBanManager().getBanEntry(target);
         if (ban != null && ban.time() > System.currentTimeMillis()) {
-            return TimeUtils.timestampToReadable(ban.time());
+            return TimeFormats.formatTimestamp(ban.time());
         }
         return "无";
     }
@@ -154,7 +154,7 @@ public class PlaceholderAPIHook extends PlaceholderExpansion {
         if (target == null) return "无";
         BanEntry ban = plugin.getBanManager().getBanEntry(target);
         if (ban != null) {
-            return TimeUtils.getRemainingTime(ban.time());
+            return TimeFormats.formatRemainingTime(ban.time());
         }
         return "无";
     }
@@ -180,7 +180,7 @@ public class PlaceholderAPIHook extends PlaceholderExpansion {
     private String muteRemaining(String target) {
         if (target == null) return "无";
         Long endTime = plugin.getMuteManager().getActiveMuteEndTime(target);
-        return endTime == null ? "无" : TimeUtils.getRemainingTime(endTime);
+        return endTime == null ? "无" : TimeFormats.formatRemainingTime(endTime);
     }
 
     private int activeWarnings(String target) {

@@ -4,9 +4,9 @@ import org.bukkit.command.CommandSender;
 import org.json.JSONObject;
 import org.leng.Lengbanlist;
 import org.leng.object.AuditEntry;
-import org.leng.util.SchedulerUtils;
-import org.leng.util.TimeUtils;
-import org.leng.util.Utils;
+import org.leng.util.MessageUtils;
+import org.leng.util.ServerScheduler;
+import org.leng.util.TimeFormats;
 
 import java.io.BufferedWriter;
 import java.io.File;
@@ -36,11 +36,11 @@ public class AuditManager {
         if (notifier != null) {
             notifier.notifyEvent(action, safeActor, target, reason, success);
         }
-        if (!plugin.isFeatureEnabled("audit")) {
+        if (!plugin.isFeatureSwitchOn("audit")) {
             return;
         }
         boolean recorded;
-        if (plugin.isFeatureEnabled("audit-chain")) {
+        if (plugin.isFeatureSwitchOn("audit-chain")) {
             recorded = db.addAuditLogChained(safeActor, action, target == null ? "" : target, reason == null ? "" : reason, success);
         } else {
             recorded = db.addAuditLog(safeActor, action, target == null ? "" : target, reason == null ? "" : reason, success);
@@ -59,7 +59,7 @@ public class AuditManager {
     }
 
     public void exportAudit(CommandSender sender, int limit) {
-        SchedulerUtils.runAsync(plugin, () -> {
+        ServerScheduler.runAsync(plugin, () -> {
             try {
                 int max = limit <= 0 ? 10000 : Math.max(1, Math.min(limit, 100000));
                 int step = 1000;
@@ -96,10 +96,10 @@ public class AuditManager {
                 cleanupExports(dir);
                 final String fPath = file.getAbsolutePath();
                 final int fTotal = total;
-                SchedulerUtils.runTask(plugin, () -> Utils.sendMessage(sender, plugin.prefix() + "§a审计日志已导出：" + fPath + "，共 " + fTotal + " 行"));
+                ServerScheduler.runTask(plugin, () -> MessageUtils.sendMessage(sender, plugin.getMessagePrefix() + "§a审计日志已导出：" + fPath + "，共 " + fTotal + " 行"));
             } catch (Exception e) {
                 plugin.getLogger().warning("导出审计日志失败: " + e.getMessage());
-                SchedulerUtils.runTask(plugin, () -> Utils.sendMessage(sender, plugin.prefix() + "§c导出审计日志失败: " + e.getMessage()));
+                ServerScheduler.runTask(plugin, () -> MessageUtils.sendMessage(sender, plugin.getMessagePrefix() + "§c导出审计日志失败: " + e.getMessage()));
             }
         });
     }
@@ -121,11 +121,11 @@ public class AuditManager {
     }
 
     public void verifyAudit(CommandSender sender) {
-        if (!plugin.isFeatureEnabled("audit-chain")) {
-            Utils.sendMessage(sender, plugin.prefix() + "§c审计哈希链未启用（config.yml features.audit-chain），无法校验。");
+        if (!plugin.isFeatureSwitchOn("audit-chain")) {
+            MessageUtils.sendMessage(sender, plugin.getMessagePrefix() + "§c审计哈希链未启用（config.yml features.audit-chain），无法校验。");
             return;
         }
-        SchedulerUtils.runAsync(plugin, () -> {
+        ServerScheduler.runAsync(plugin, () -> {
             long start = System.currentTimeMillis();
             int total = 0;
             boolean intact = true;
@@ -163,7 +163,7 @@ public class AuditManager {
                 }
             } catch (Exception e) {
                 plugin.getLogger().warning("校验审计日志失败: " + e.getMessage());
-                SchedulerUtils.runTask(plugin, () -> Utils.sendMessage(sender, plugin.prefix() + "§c校验审计日志失败: " + e.getMessage()));
+                ServerScheduler.runTask(plugin, () -> MessageUtils.sendMessage(sender, plugin.getMessagePrefix() + "§c校验审计日志失败: " + e.getMessage()));
                 return;
             }
             long elapsed = System.currentTimeMillis() - start;
@@ -175,16 +175,16 @@ public class AuditManager {
             final String fBrokenActor = brokenActor;
             final String fBrokenExpected = brokenExpected;
             final String fBrokenActual = brokenActual;
-            SchedulerUtils.runTask(plugin, () -> {
-                Utils.sendMessage(sender, plugin.prefix() + "§7审计链校验完成：共 " + fTotal + " 行，耗时 " + fElapsed + " 毫秒");
+            ServerScheduler.runTask(plugin, () -> {
+                MessageUtils.sendMessage(sender, plugin.getMessagePrefix() + "§7审计链校验完成：共 " + fTotal + " 行，耗时 " + fElapsed + " 毫秒");
                 if (fIntact) {
-                    Utils.sendMessage(sender, plugin.prefix() + "§a审计链完整");
+                    MessageUtils.sendMessage(sender, plugin.getMessagePrefix() + "§a审计链完整");
                 } else {
-                    Utils.sendMessage(sender, plugin.prefix() + "§c审计链断裂");
-                    Utils.sendMessage(sender, plugin.prefix() + "§7首个断裂行：ID " + fBrokenId + "，时间 " + TimeUtils.timestampToReadable(fBrokenTimestamp) + "，操作人 " + fBrokenActor);
-                    Utils.sendMessage(sender, plugin.prefix() + "§7（该行 prev_hash 与期望不符，其前驱行可能被篡改）");
-                    Utils.sendMessage(sender, plugin.prefix() + "§7期望 prev_hash：" + fBrokenExpected);
-                    Utils.sendMessage(sender, plugin.prefix() + "§7实际 prev_hash：" + fBrokenActual);
+                    MessageUtils.sendMessage(sender, plugin.getMessagePrefix() + "§c审计链断裂");
+                    MessageUtils.sendMessage(sender, plugin.getMessagePrefix() + "§7首个断裂行：ID " + fBrokenId + "，时间 " + TimeFormats.formatTimestamp(fBrokenTimestamp) + "，操作人 " + fBrokenActor);
+                    MessageUtils.sendMessage(sender, plugin.getMessagePrefix() + "§7（该行 prev_hash 与期望不符，其前驱行可能被篡改）");
+                    MessageUtils.sendMessage(sender, plugin.getMessagePrefix() + "§7期望 prev_hash：" + fBrokenExpected);
+                    MessageUtils.sendMessage(sender, plugin.getMessagePrefix() + "§7实际 prev_hash：" + fBrokenActual);
                 }
             });
         });

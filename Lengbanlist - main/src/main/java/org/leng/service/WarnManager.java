@@ -11,10 +11,11 @@ import org.leng.object.BanEntry;
 import org.leng.object.BanIpEntry;
 import org.leng.object.WarnEntry;
 import org.leng.storage.DatabaseManager;
-import org.leng.util.ErrorLog;
-import org.leng.util.IpMatcher;
-import org.leng.util.TimeUtils;
-import org.leng.util.Utils;
+import org.leng.util.CommandTextUtils;
+import org.leng.util.ErrorReporter;
+import org.leng.util.IpPatternMatcher;
+import org.leng.util.MessageUtils;
+import org.leng.util.TimeFormats;
 
 import java.util.List;
 import java.util.stream.Collectors;
@@ -42,23 +43,30 @@ public class WarnManager {
         return policy;
     }
 
-    public void warnPlayer(String player, String staff, String reason) {
-        WarnEntry entry = new WarnEntry(player, staff, System.currentTimeMillis(), reason);
-        if (!db.upsertWarning(entry)) {
-            plugin.getLogger().warning("警告写入失败: target=" + player + ", staff=" + staff);
+    public boolean warnPlayer(String player, String staff, String reason) {
+        if (player == null || player.isBlank()) {
+            return false;
         }
-        plugin.getAuditManager().log("警告", staff, player, reason);
+        String safeStaff = staff == null || staff.isBlank() ? "System" : staff;
+        String safeReason = reason == null ? "" : reason;
+        WarnEntry entry = new WarnEntry(player, safeStaff, System.currentTimeMillis(), safeReason);
+        if (!db.upsertWarning(entry)) {
+            plugin.getLogger().warning("警告写入失败: target=" + player + ", staff=" + safeStaff);
+            return false;
+        }
+        plugin.getAuditManager().log("警告", safeStaff, player, safeReason);
         Bukkit.getPluginManager().callEvent(new LengbanlistWarnEvent(entry));
         checkAutoBan(player);
-        if (plugin.isFeatureEnabled("offline-warn") && !IpMatcher.looksLikeIp(player)) {
+        if (plugin.isFeatureSwitchOn("offline-warn") && !IpPatternMatcher.looksLikeIp(player)) {
             Player targetPlayer = plugin.getServer().getPlayer(player);
             if (targetPlayer == null) {
-                Player staffPlayer = plugin.getServer().getPlayer(staff);
+                Player staffPlayer = plugin.getServer().getPlayer(safeStaff);
                 if (staffPlayer != null) {
-                    Utils.sendMessage(staffPlayer, plugin.getModelManager().getCurrentModel().onWarnOffline(player, reason));
+                    MessageUtils.sendMessage(staffPlayer, plugin.getModelManager().getCurrentModel().onWarnOffline(player, safeReason));
                 }
             }
         }
+        return true;
     }
 
     public int countActiveWarnings(String target) {
@@ -86,9 +94,11 @@ public class WarnManager {
             WarnEntry entry = playerWarnings.get(warnId - 1);
             if (!entry.isRevoked()) {
                 entry = entry.revoke();
-                db.updateWarningRevoked(entry.getId(), true, target);
-                plugin.getAuditManager().log("取消警告", Utils.getSenderName(actor), target, "警告ID: " + entry.getId());
-                Bukkit.getPluginManager().callEvent(new LengbanlistUnwarnEvent(target, entry.getId(), Utils.getSenderName(actor)));
+                if (!db.updateWarningRevoked(entry.getId(), true, target)) {
+                    return false;
+                }
+                plugin.getAuditManager().log("取消警告", CommandTextUtils.getSenderName(actor), target, "警告ID: " + entry.getId());
+                Bukkit.getPluginManager().callEvent(new LengbanlistUnwarnEvent(target, entry.getId(), CommandTextUtils.getSenderName(actor)));
                 checkUnbanIfNecessary(target);
                 return true;
             }
@@ -98,7 +108,7 @@ public class WarnManager {
 
     /** 撤销目标全部未撤销警告，返回实际撤销条数。 */
     public int unwarnAll(String target, CommandSender actor) {
-        String actorName = Utils.getSenderName(actor);
+        String actorName = CommandTextUtils.getSenderName(actor);
         StringBuilder reason = new StringBuilder();
         int revoked = 0;
         for (WarnEntry warning : getAllWarnings(target)) {
@@ -106,7 +116,9 @@ public class WarnManager {
                 continue;
             }
             WarnEntry entry = warning.revoke();
-            db.updateWarningRevoked(entry.getId(), true, target);
+            if (!db.updateWarningRevoked(entry.getId(), true, target)) {
+                continue;
+            }
             Bukkit.getPluginManager().callEvent(new LengbanlistUnwarnEvent(target, entry.getId(), actorName));
             if (reason.length() > 0) {
                 reason.append(',');
@@ -138,13 +150,17 @@ public class WarnManager {
             }
 
             long banDuration = policy.durationForTrigger(triggerCount);
-            long endTime = TimeUtils.calculateEndTime(banDuration);
+            long endTime = TimeFormats.calculateEndTime(banDuration);
             String reason = policy.formatReason(validWarnings.size(), triggerCount);
-            String durationText = TimeUtils.formatDuration(banDuration);
+            String durationText = TimeFormats.formatDuration(banDuration);
 
-            if (IpMatcher.isValidIpOrCidr(target)) {
+            if (IpPatternMatcher.isValidIpOrCidr(target)) {
                 BanIpEntry existingIpBan = plugin.getBanManager().getBanIpEntry(target);
-                if (existingIpBan != null && isLbacBan(existingIpBan.getStaff())) {
+                if (existingIpBan != null && isBanStillActive(existingIpBan.getExpiresAtMillis(), now)) {
+                    // 手动封禁优先：LBAC 不能把管理员写的时长/理由覆盖掉。
+                    if (!isLbacBan(existingIpBan.getStaff())) {
+                        return;
+                    }
                     int previousTrigger = WarnPolicy.parseTrigger(existingIpBan.getReason());
                     if (triggerCount <= previousTrigger) {
                         return;
@@ -162,7 +178,11 @@ public class WarnManager {
                 }
             } else {
                 BanEntry existingBan = plugin.getBanManager().getBanEntry(target);
-                if (existingBan != null && isLbacBan(existingBan.getStaff())) {
+                if (existingBan != null && isBanStillActive(existingBan.getExpiresAtMillis(), now)) {
+                    // 同上：已有的手动封禁不被自动封禁覆盖。
+                    if (!isLbacBan(existingBan.getStaff())) {
+                        return;
+                    }
                     int previousTrigger = WarnPolicy.parseTrigger(existingBan.getReason());
                     if (triggerCount <= previousTrigger) {
                         return;
@@ -180,8 +200,13 @@ public class WarnManager {
                 }
             }
         } catch (Exception e) {
-            ErrorLog.record(plugin, "警告自动封禁检查失败", e);
+            ErrorReporter.record(plugin, "警告自动封禁检查失败", e);
         }
+    }
+
+    /** 数据库里的封禁行可能已过期但定时清理还没跑，不能当成“手动封禁优先”。 */
+    private static boolean isBanStillActive(long expiresAt, long now) {
+        return expiresAt == Long.MAX_VALUE || expiresAt > now;
     }
 
     public void checkUnbanIfNecessary(String player) {
@@ -192,11 +217,16 @@ public class WarnManager {
             String target = normalize(player);
             long now = System.currentTimeMillis();
             List<WarnEntry> validWarnings = validWarnings(target, now);
+            if (plugin.getDatabaseManager().isWarnCacheDegraded(target)) {
+                // 读库失败时警告列表可能是空的，误判成“警告清零”会直接解掉 LBAC 封禁。
+                plugin.getLogger().warning("警告缓存处于降级状态，本次跳过自动解封检查: " + player);
+                return;
+            }
             if (validWarnings.size() >= policy.threshold()) {
                 return;
             }
 
-            if (IpMatcher.isValidIpOrCidr(target)) {
+            if (IpPatternMatcher.isValidIpOrCidr(target)) {
                 BanIpEntry existingIpBan = plugin.getBanManager().getBanIpEntry(target);
                 if (existingIpBan != null && isLbacBan(existingIpBan.getStaff())) {
                     BanManager.BanMutationResult result = plugin.getBanManager()
@@ -224,12 +254,12 @@ public class WarnManager {
                 }
             }
         } catch (Exception e) {
-            ErrorLog.record(plugin, "警告自动解封检查失败", e);
+            ErrorReporter.record(plugin, "警告自动解封检查失败", e);
         }
     }
 
     private String normalize(String player) {
-        String normalized = IpMatcher.normalizeIpOrCidr(player);
+        String normalized = IpPatternMatcher.normalizeIpOrCidr(player);
         return normalized != null ? normalized : player;
     }
 

@@ -9,9 +9,9 @@ import org.bukkit.command.TabCompleter;
 import org.bukkit.plugin.PluginManager;
 import org.leng.Lengbanlist;
 import org.leng.api.CommandSpec;
-import org.leng.extension.BuiltinExtensions;
+import org.leng.extension.BuiltinFeatureCatalog;
 import org.leng.extension.ExtensionRegistry;
-import org.leng.util.Utils;
+import org.leng.util.MessageUtils;
 
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
@@ -29,7 +29,7 @@ public class CommandRegistry {
 
     private final Lengbanlist plugin;
     private final ExtensionRegistry extensions;
-    private final Map<String, FeatureCommand> registered = new LinkedHashMap<>();
+    private final Map<String, FeatureGatedCommand> registered = new LinkedHashMap<>();
 
     /** 扩展提供的子命令，键为子命令名（小写）。它们不进 Bukkit 命令表，由父命令分派。 */
     private final Map<String, Spec> subcommands = new LinkedHashMap<>();
@@ -46,7 +46,7 @@ public class CommandRegistry {
 
     private static ExtensionRegistry builtinRegistry(Lengbanlist plugin) {
         ExtensionRegistry registry = new ExtensionRegistry(plugin);
-        BuiltinExtensions.registerAll(plugin, registry);
+        BuiltinFeatureCatalog.registerCommandProviders(plugin, registry);
         return registry;
     }
 
@@ -54,7 +54,7 @@ public class CommandRegistry {
         return extensions;
     }
 
-    public void refresh() {
+    public void refreshCommands() {
         // 子命令不进命令表，因此必须在 CommandMap 判空之前收集——
         // 否则反射取不到 CommandMap 的服务器上，扩展子命令会静默失效。
         refreshSubcommands();
@@ -65,17 +65,17 @@ public class CommandRegistry {
         boolean changed = false;
 
         // 先摘掉已经不属于任何提供者的命令。卸载扩展（或 /lban reload 重载它）之后，
-        // 它的 spec 从 specs() 里整体消失，光靠下面那个循环永远走不到 remove 分支——
+        // 它的 spec 从 getCommandSpecs() 里整体消失，光靠下面那个循环永远走不到 remove 分支——
         // 命令名会被一个死执行器永久占着，重装同一个扩展时还会因为 existing != null
         // 而继续用旧的执行器。
         Set<String> live = new HashSet<>();
-        for (Spec spec : specs()) {
+        for (Spec spec : getCommandSpecs()) {
             if (!spec.isSubcommand()) {
                 live.add(spec.name());
             }
         }
-        for (Iterator<Map.Entry<String, FeatureCommand>> it = registered.entrySet().iterator(); it.hasNext(); ) {
-            Map.Entry<String, FeatureCommand> entry = it.next();
+        for (Iterator<Map.Entry<String, FeatureGatedCommand>> it = registered.entrySet().iterator(); it.hasNext(); ) {
+            Map.Entry<String, FeatureGatedCommand> entry = it.next();
             if (!live.contains(entry.getKey())) {
                 unregister(commandMap, entry.getValue());
                 it.remove();
@@ -83,13 +83,13 @@ public class CommandRegistry {
             }
         }
 
-        for (Spec spec : specs()) {
+        for (Spec spec : getCommandSpecs()) {
             if (spec.isSubcommand()) {
                 continue;   // 交给 /lban 分派，不占用独立的命令名
             }
             try {
-                FeatureCommand existing = registered.get(spec.name());
-                if (!extensions.isFeatureActive(spec.feature())) {
+                FeatureGatedCommand existing = registered.get(spec.name());
+                if (!extensions.isFeatureAvailable(spec.feature())) {
                     if (existing != null) {
                         unregister(commandMap, existing);
                         registered.remove(spec.name());
@@ -101,7 +101,7 @@ public class CommandRegistry {
                 if (existing != null) {
                     continue;
                 }
-                FeatureCommand command = new FeatureCommand(plugin, extensions, spec.name(), spec.feature(), spec.permission(),
+                FeatureGatedCommand command = new FeatureGatedCommand(plugin, extensions, spec.name(), spec.feature(), spec.permission(),
                         spec.description(), spec.usage(), new ArrayList<>(), spec.executor(), spec.tabCompleter());
                 boolean bareName = commandMap.register(plugin.getName().toLowerCase(Locale.ROOT), command);
                 registered.put(spec.name(), command);
@@ -127,7 +127,7 @@ public class CommandRegistry {
         if (commandMap == null) {
             return;
         }
-        for (FeatureCommand command : registered.values()) {
+        for (FeatureGatedCommand command : registered.values()) {
             unregister(commandMap, command);
         }
         registered.clear();
@@ -145,11 +145,11 @@ public class CommandRegistry {
      */
     void refreshSubcommands() {
         subcommands.clear();
-        for (Spec spec : specs()) {
+        for (Spec spec : getCommandSpecs()) {
             if (!spec.isSubcommand() || !spec.parent().equalsIgnoreCase(SUBCOMMAND_PARENT)) {
                 continue;
             }
-            if (!extensions.isFeatureActive(spec.feature())) {
+            if (!extensions.isFeatureAvailable(spec.feature())) {
                 continue;
             }
             subcommands.put(spec.name().toLowerCase(Locale.ROOT), spec);
@@ -180,7 +180,7 @@ public class CommandRegistry {
             return false;
         }
         if (!spec.permission().isEmpty() && !sender.hasPermission(spec.permission())) {
-            Utils.sendMessage(sender, plugin.prefix() + "§c不是你的工作喵！");
+            MessageUtils.sendMessage(sender, plugin.getMessagePrefix() + "§c不是你的工作喵！");
             return true;
         }
         String[] tail = args != null && args.length > 1 ? Arrays.copyOfRange(args, 1, args.length) : new String[0];
@@ -311,8 +311,8 @@ public class CommandRegistry {
         }
     }
 
-    /** 命令表由 {@link ExtensionRegistry} 提供；内置提供者由 BuiltinExtensions 注册。 */
-    List<Spec> specs() {
+    /** 命令表由 {@link ExtensionRegistry} 提供；内置提供者由 BuiltinFeatureCatalog 注册。 */
+    List<Spec> getCommandSpecs() {
         List<Spec> specs = new ArrayList<>();
         for (CommandSpec commandSpec : extensions.commandSpecs()) {
             specs.add(new Spec(commandSpec.feature(), commandSpec.name(), commandSpec.permission(),
@@ -326,7 +326,7 @@ public class CommandRegistry {
      * {@code /lban} 子命令的帮助过滤表。
      *
      * <p>已注册命令的 (usage → feature) 关系**不在这里**——它由
-     * {@link BuiltinExtensions#declarations()} 派生。改造前本表手工重复了那 20 条命令条目，
+     * {@link BuiltinFeatureCatalog#declarations()} 派生。改造前本表手工重复了那 20 条命令条目，
      * 两处一旦漂移，{@code /lban help} 就会漏行或显示已关闭的功能，而测试也只能靠人工核对。
      * 现在只剩无法从注册命令推导的子命令。
      */
@@ -336,6 +336,8 @@ public class CommandRegistry {
         SUBCOMMAND_FEATURES.put("/lban add", "ban");
         SUBCOMMAND_FEATURES.put("/lban remove", "unban");
         SUBCOMMAND_FEATURES.put("/lban list", "ban");
+        SUBCOMMAND_FEATURES.put("/lban a", "broadcast");
+        SUBCOMMAND_FEATURES.put("/lban toggle", "broadcast");
         SUBCOMMAND_FEATURES.put("/lban list-mute", "mute");
         SUBCOMMAND_FEATURES.put("/lban mute", "mute");
         SUBCOMMAND_FEATURES.put("/lban unmute", "mute");
@@ -378,7 +380,7 @@ public class CommandRegistry {
                 bestFeature = spec.feature();
             }
         }
-        return bestFeature != null ? bestFeature : declareFeatureForUsage(usage);
+        return bestFeature != null ? bestFeature : findDeclaredFeatureForUsage(usage);
     }
 
     /** 一条命令声明对应的用法串前缀：顶层 {@code /name}，子命令 {@code /parent name}。 */
@@ -395,13 +397,13 @@ public class CommandRegistry {
      * 这些写死在 {@code /lban} 的 switch 里，不占命令名），它们无法从注册表推导，
      * 所以这张手工表还得留着。能推导的部分一律走 {@link #featureForUsage(String)}。
      */
-    public static String declareFeatureForUsage(String usage) {
+    public static String findDeclaredFeatureForUsage(String usage) {
         if (usage == null || usage.isEmpty()) {
             return null;
         }
         String bestKey = null;
         String bestFeature = null;
-        for (BuiltinExtensions.Declaration declaration : BuiltinExtensions.declarations()) {
+        for (BuiltinFeatureCatalog.Declaration declaration : BuiltinFeatureCatalog.declarations()) {
             String key = "/" + declaration.name();
             if (matchesKey(usage, key) && (bestKey == null || key.length() > bestKey.length())) {
                 bestKey = key;

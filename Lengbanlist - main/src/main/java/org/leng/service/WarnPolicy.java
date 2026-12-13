@@ -1,7 +1,7 @@
 package org.leng.service;
 
 import org.bukkit.configuration.file.FileConfiguration;
-import org.leng.util.TimeUtils;
+import org.leng.util.TimeFormats;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -30,15 +30,15 @@ public record WarnPolicy(
             "LBAC自动封禁（累计{warnings}次警告，第{trigger}次触发）";
 
     private static final List<Long> DEFAULT_DURATIONS = List.of(
-            TimeUtils.daysToMillis(1),
-            TimeUtils.daysToMillis(7),
-            TimeUtils.daysToMillis(30),
-            TimeUtils.daysToMillis(90),
-            TimeUtils.daysToMillis(180),
-            TimeUtils.daysToMillis(365)
+            TimeFormats.daysToMillis(1),
+            TimeFormats.daysToMillis(7),
+            TimeFormats.daysToMillis(30),
+            TimeFormats.daysToMillis(90),
+            TimeFormats.daysToMillis(180),
+            TimeFormats.daysToMillis(365)
     );
 
-    private static final long DEFAULT_WINDOW = TimeUtils.daysToMillis(30);
+    private static final long DEFAULT_WINDOW = TimeFormats.daysToMillis(30);
     private static final Pattern STEP_MARKER = Pattern.compile("\\[LBAC#(\\d+)]");
     private static final Pattern LEGACY_TRIGGER = Pattern.compile("第(\\d+)次触发");
 
@@ -84,7 +84,7 @@ public record WarnPolicy(
                 || raw.equalsIgnoreCase("forever")) {
             return 0L;
         }
-        long parsed = TimeUtils.parseDurationToMillis(raw.trim());
+        long parsed = TimeFormats.parseDurationToMillis(raw.trim());
         if (parsed == Long.MAX_VALUE || parsed == 0L) {
             return 0L;
         }
@@ -104,7 +104,7 @@ public record WarnPolicy(
             if (value == null || value.isBlank()) {
                 continue;
             }
-            long duration = TimeUtils.parseDurationToMillis(value.trim());
+            long duration = TimeFormats.parseDurationToMillis(value.trim());
             if (duration <= 0) {
                 warn(logger, "warn-escalation.durations 中的时长无效（" + value + "），已跳过");
                 continue;

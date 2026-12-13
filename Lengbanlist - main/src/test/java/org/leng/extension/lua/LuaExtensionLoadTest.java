@@ -78,7 +78,7 @@ class LuaExtensionLoadTest {
         lenient().when(plugin.getLogger()).thenReturn(Logger.getGlobal());
         lenient().when(plugin.getPluginVersion()).thenReturn("2.1.6");
         lenient().when(plugin.getDataFolder()).thenReturn(dataFolder.toFile());
-        lenient().when(plugin.prefix()).thenReturn(PREFIX);
+        lenient().when(plugin.getMessagePrefix()).thenReturn(PREFIX);
         registry = new ExtensionRegistry(plugin);
     }
 
@@ -382,6 +382,23 @@ class LuaExtensionLoadTest {
         assertEquals(List.of("欢迎回来，Uki"), received, "欢迎语要来自扩展自己的 config.yml");
     }
 
+    @Test
+    void disabledExtensionDoesNotReceiveEvents() throws Exception {
+        PluginManager pluginManager = pluginManagerMock();
+
+        File directory = write("quiet", """
+                leng.on("player_join", function(ctx) ctx.player:send("不该出现") end)
+                """);
+        writeConfig("quiet", "enabled: false\n");
+        registry.register(new LuaExtension(plugin, registry, directory));
+
+        List<String> received = new ArrayList<>();
+        ((LuaEventBridge) registeredListener(pluginManager))
+                .onPlayerJoin(new PlayerJoinEvent(playerWithSink(received), ""));
+
+        assertTrue(received.isEmpty(), "扩展被禁用后，已注册的事件监听器也不能再执行脚本");
+    }
+
     /** 一个订阅者抛异常，不能影响同一个事件上的其它订阅者，也不能漏到核心。 */
     @Test
     void oneFailingEventHandlerDoesNotStopTheOthers() throws Exception {
@@ -473,8 +490,8 @@ class LuaExtensionLoadTest {
         LuaExtension extension = new LuaExtension(plugin, registry, directory);
         registry.register(extension);
 
-        assertFalse(extension.enabled());
-        assertFalse(registry.isFeatureActive("tp"), "开关关着，功能就不生效");
+        assertFalse(extension.isEnabled());
+        assertFalse(registry.isFeatureAvailable("tp"), "开关关着，功能就不生效");
         assertEquals(1, registry.commandSpecs().size(), "禁用 ≠ 卸载：声明还在，只是门控关着");
     }
 
@@ -484,8 +501,8 @@ class LuaExtensionLoadTest {
                 leng.command{ name = "tp", parent = "lban", run = function(ctx) return true end }
                 """);
 
-        assertTrue(extension.enabled(), "没有 config.yml 就是默认开着");
-        assertTrue(registry.isFeatureActive("tp"));
+        assertTrue(extension.isEnabled(), "没有 config.yml 就是默认开着");
+        assertTrue(registry.isFeatureAvailable("tp"));
     }
 
     @Test
@@ -495,13 +512,13 @@ class LuaExtensionLoadTest {
                 """);
         writeConfig("tp", "enabled: false\n");
         registry.register(new LuaExtension(plugin, registry, directory));
-        assertFalse(registry.isFeatureActive("tp"));
+        assertFalse(registry.isFeatureAvailable("tp"));
 
         LuaConfigWriter.writeEnabled(configFile("tp"), true);
         registry.unregister("tp");
         registry.register(new LuaExtension(plugin, registry, directory));
 
-        assertTrue(registry.isFeatureActive("tp"), "重新加载后要读到新开关");
+        assertTrue(registry.isFeatureAvailable("tp"), "重新加载后要读到新开关");
     }
 
     // ------------------------------------------------------------------ 装载器
@@ -530,11 +547,11 @@ class LuaExtensionLoadTest {
         });
         write("tp", "leng.command{ name = 'tp', parent = 'lban', run = function(ctx) return true end }");
 
-        LuaLoader loader = new LuaLoader(plugin, registry);
+        LuaExtensionLoader loader = new LuaExtensionLoader(plugin, registry);
         loader.loadAll();
 
         assertFalse(registry.isRegistered("tp"), "功能键已被占，扩展不能装上去");
-        assertTrue(loader.failures().containsKey("tp"), "但必须留下可读原因，不能悄悄跳过");
+        assertTrue(loader.getLoadFailures().containsKey("tp"), "但必须留下可读原因，不能悄悄跳过");
     }
 
     /** 配置目录不是扩展：只有子目录、没有同名 .lua 的，一个都不该被加载。 */
@@ -542,11 +559,11 @@ class LuaExtensionLoadTest {
     void configDirectoriesAloneAreNotExtensions() throws Exception {
         writeConfig("orphan", "enabled: true\n");
 
-        LuaLoader loader = new LuaLoader(plugin, registry);
+        LuaExtensionLoader loader = new LuaExtensionLoader(plugin, registry);
         loader.loadAll();
 
-        assertTrue(loader.extensions().isEmpty(), "没有 <扩展名>.lua 就是什么都没装");
-        assertTrue(loader.failures().isEmpty(), "这不是错误，不必报");
+        assertTrue(loader.getLoadedExtensions().isEmpty(), "没有 <扩展名>.lua 就是什么都没装");
+        assertTrue(loader.getLoadFailures().isEmpty(), "这不是错误，不必报");
     }
 
     /** 老布局（{@code <扩展名>/extension.lua}）本版不认，但得在日志里指路。 */
@@ -556,9 +573,9 @@ class LuaExtensionLoadTest {
         Files.createDirectories(legacy);
         Files.writeString(legacy.resolve("extension.lua"), "leng.name('旧布局')");
 
-        List<String> logs = captureLog(() -> new LuaLoader(plugin, registry).loadAll());
+        List<String> logs = captureLog(() -> new LuaExtensionLoader(plugin, registry).loadAll());
 
-        assertTrue(registry.ids().isEmpty(), "旧布局不再被加载");
+        assertTrue(registry.getRegisteredExtensionIds().isEmpty(), "旧布局不再被加载");
         assertTrue(logs.stream().anyMatch(line -> line.contains("tp.lua")),
                 "但必须说清脚本该挪去哪，否则管理员只看到功能没了：" + logs);
     }
@@ -568,7 +585,7 @@ class LuaExtensionLoadTest {
     void missingConfigIsGeneratedNextToTheScript() throws Exception {
         write("welcome", "leng.command{ name = 'hi', run = function(ctx) return true end }");
 
-        new LuaLoader(plugin, registry).loadAll();
+        new LuaExtensionLoader(plugin, registry).loadAll();
 
         File config = configFile("welcome");
         assertTrue(config.isFile(), "应该在 extensions/welcome/config.yml 生成一份");
@@ -582,18 +599,18 @@ class LuaExtensionLoadTest {
         write("tp", "leng.command{ name = 'tp', parent = 'lban', run = function(ctx) return true end }");
         writeConfig("tp", "enabled: false\nmessage: 我自己写的\n");
 
-        new LuaLoader(plugin, registry).loadAll();
+        new LuaExtensionLoader(plugin, registry).loadAll();
 
         assertEquals("enabled: false\nmessage: 我自己写的\n",
                 Files.readString(configFile("tp").toPath()), "一个字都不能动");
-        assertFalse(registry.isFeatureActive("tp"), "开关还是关着的");
+        assertFalse(registry.isFeatureAvailable("tp"), "开关还是关着的");
     }
 
     /** 配置目录被管理员删了，开关还得有地方落——不能因为目录没了就静默失败。 */
     @Test
     void disablingRebuildsADeletedConfigDirectory() throws Exception {
         write("tp", "leng.command{ name = 'tp', parent = 'lban', run = function(ctx) return true end }");
-        LuaLoader loader = new LuaLoader(plugin, registry);
+        LuaExtensionLoader loader = new LuaExtensionLoader(plugin, registry);
         loader.loadAll();
         File config = configFile("tp");
         Files.delete(config.toPath());
@@ -608,7 +625,7 @@ class LuaExtensionLoadTest {
     /** 没有脚本就谈不上开关：{@code /lban ext enable 鬼} 必须被挡下来。 */
     @Test
     void enablingAnExtensionWithoutAScriptIsRefused() throws Exception {
-        LuaLoader loader = new LuaLoader(plugin, registry);
+        LuaExtensionLoader loader = new LuaExtensionLoader(plugin, registry);
 
         assertFalse(loader.setEnabled("ghost", true), "没有 <扩展名>.lua 就是没这个扩展");
     }
@@ -616,7 +633,7 @@ class LuaExtensionLoadTest {
     /** id 是命令输入，不能让它顺着 {@code ../} 把 config.yml 写到数据目录外面去。 */
     @Test
     void idsThatEscapeTheExtensionsDirectoryAreRefused() throws Exception {
-        LuaLoader loader = new LuaLoader(plugin, registry);
+        LuaExtensionLoader loader = new LuaExtensionLoader(plugin, registry);
 
         assertFalse(loader.setEnabled("../outside", true));
         assertFalse(loader.setEnabled("nested/path", true));
@@ -657,10 +674,10 @@ class LuaExtensionLoadTest {
             }
         }
 
-        LuaLoader loader = new LuaLoader(plugin, registry);
+        LuaExtensionLoader loader = new LuaExtensionLoader(plugin, registry);
         loader.loadAll();
 
-        assertTrue(loader.failures().isEmpty(), () -> "官方扩展加载失败: " + loader.failures());
+        assertTrue(loader.getLoadFailures().isEmpty(), () -> "官方扩展加载失败: " + loader.getLoadFailures());
         assertTrue(registry.isRegistered("tp"));
         assertTrue(registry.isRegistered("staffchat"));
         assertEquals("lban", spec("tp").parent(), "/lban tp 必须还是 /lban 的子命令");

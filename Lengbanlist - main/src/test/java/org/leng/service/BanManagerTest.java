@@ -117,4 +117,15 @@ class BanManagerTest {
         when(db.findMatchingIpBan("192.168.1.100")).thenReturn(exact);
         assertSame(exact, manager.getMatchingIpBan("192.168.1.100"));
     }
+
+    @Test
+    void equivalentIpTarget_onlyAcceptsSameAddressOrLegacyWildcard() {
+        assertTrue(BanManager.isEquivalentIpTarget("192.168.1.4", "192.168.1.4"));
+        assertTrue(BanManager.isEquivalentIpTarget("192.168.1.4", "192.168.1.4/32"));
+        assertTrue(BanManager.isEquivalentIpTarget("2001:db8::1", "2001:0db8:0:0:0:0:0:1"));
+        assertTrue(BanManager.isEquivalentIpTarget("192.168.1.4", "192.168.1.x"),
+                "旧通配符数据要能解封");
+        assertFalse(BanManager.isEquivalentIpTarget("192.168.1.4", "192.168.1.0/24"),
+                "解封单 IP 不能顺手解掉整个网段");
+    }
 }

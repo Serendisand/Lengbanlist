@@ -13,7 +13,7 @@ import java.util.Map;
 
 public class AuditController extends WebController {
 
-    public AuditController(Lengbanlist plugin, AuthManager authManager) {
+    public AuditController(Lengbanlist plugin, WebAuthManager authManager) {
         super(plugin, authManager);
     }
 

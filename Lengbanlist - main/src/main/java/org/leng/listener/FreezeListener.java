@@ -22,14 +22,14 @@ import org.bukkit.event.player.PlayerSwapHandItemsEvent;
 import org.bukkit.event.player.PlayerTeleportEvent;
 import org.leng.Lengbanlist;
 import org.leng.object.FreezeEntry;
-import org.leng.util.SchedulerUtils;
-import org.leng.util.Utils;
+import org.leng.util.MessageUtils;
+import org.leng.util.ServerScheduler;
 
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
-import org.leng.service.MuteCommandBlockPolicy;
+import org.leng.service.MutedCommandPolicy;
 
 public class FreezeListener implements Listener {
 
@@ -53,7 +53,7 @@ public class FreezeListener implements Listener {
         Player player = event.getPlayer();
         // 冻结缓存未命中时会查身份层（数据库），放到异步线程；
         // notify() 自己会切回玩家的调度器。
-        SchedulerUtils.runAsync(plugin, () -> {
+        ServerScheduler.runAsync(plugin, () -> {
             FreezeEntry entry = plugin.getFreezeManager().get(player);
             if (entry != null) {
                 plugin.getFreezeManager().notify(player, entry.reason());
@@ -183,11 +183,11 @@ public class FreezeListener implements Listener {
         if (allowed.isEmpty()) {
             return false;
         }
-        return MuteCommandBlockPolicy.isBlocked(message, allowed, true);
+        return MutedCommandPolicy.isBlocked(message, allowed, true);
     }
 
     private boolean frozen(Player player) {
-        return plugin.isFeatureEnabled("freeze") && plugin.getFreezeManager().isFrozen(player);
+        return plugin.isFeatureSwitchOn("freeze") && plugin.getFreezeManager().isFrozen(player);
     }
 
     private void blocked(Player player, Cancellable event) {
@@ -205,6 +205,6 @@ public class FreezeListener implements Listener {
             return;
         }
         lastNotice.put(player.getUniqueId(), now);
-        Utils.sendMessage(player, plugin.getModelManager().getCurrentModel().getFreezeReminder());
+        MessageUtils.sendMessage(player, plugin.getModelManager().getCurrentModel().getFreezeReminder());
     }
 }

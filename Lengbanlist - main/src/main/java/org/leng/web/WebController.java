@@ -4,7 +4,7 @@ import com.google.gson.Gson;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
 import org.leng.Lengbanlist;
-import org.leng.util.SchedulerUtils;
+import org.leng.util.ServerScheduler;
 
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
@@ -15,10 +15,10 @@ public abstract class WebController {
 
     protected final Lengbanlist plugin;
     protected final Gson gson = new Gson();
-    protected final AuthManager authManager;
+    protected final WebAuthManager authManager;
     protected final RateLimiter rateLimiter = new RateLimiter();
 
-    protected WebController(Lengbanlist plugin, AuthManager authManager) {
+    protected WebController(Lengbanlist plugin, WebAuthManager authManager) {
         this.plugin = plugin;
         this.authManager = authManager;
     }
@@ -58,7 +58,7 @@ public abstract class WebController {
     }
 
     protected boolean requireFeature(HttpExchange exchange, String feature) {
-        if (!plugin.isFeatureActive(feature)) {
+        if (!plugin.isFeatureAvailable(feature)) {
             WebResponse.sendError(exchange, 403, "此功能已被管理员禁用");
             return false;
         }
@@ -69,7 +69,7 @@ public abstract class WebController {
         CountDownLatch latch = new CountDownLatch(1);
         AtomicReference<Throwable> error = new AtomicReference<>();
         AtomicBoolean timedOut = new AtomicBoolean(false);
-        SchedulerUtils.SchedulerTask ignored = SchedulerUtils.runTask(plugin, () -> {
+        ServerScheduler.SchedulerTask ignored = ServerScheduler.runTask(plugin, () -> {
             try {
                 if (timedOut.get()) return;
                 task.run();

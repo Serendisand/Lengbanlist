@@ -8,7 +8,7 @@ import org.leng.Lengbanlist;
 
 import java.io.File;
 import java.util.List;
-import org.leng.service.MuteCommandBlockPolicy;
+import org.leng.service.MutedCommandPolicy;
 
 public class MuteCommandBlockListener implements Listener {
     private final Lengbanlist plugin;
@@ -18,7 +18,7 @@ public class MuteCommandBlockListener implements Listener {
 
     public MuteCommandBlockListener(Lengbanlist plugin) {
         this.plugin = plugin;
-        MuteCommandBlockPolicy.migrateLegacyConfig(
+        MutedCommandPolicy.migrateLegacyConfig(
                 plugin.getChatConfig(), plugin.getConfig(),
                 new File(plugin.getDataFolder(), "chatconfig.yml"));
     }
@@ -32,7 +32,7 @@ public class MuteCommandBlockListener implements Listener {
         Policy cached = policy;
         if (cached == null) {
             cached = new Policy(
-                    List.copyOf(MuteCommandBlockPolicy.resolveBlockedCommands(
+                    List.copyOf(MutedCommandPolicy.resolveBlockedCommands(
                             plugin.getChatConfig(), plugin.getConfig())),
                     plugin.getChatConfig().getBoolean("mute-command-block-strip-namespace", true));
             policy = cached;
@@ -42,7 +42,7 @@ public class MuteCommandBlockListener implements Listener {
 
     @EventHandler
     public void onPlayerCommand(PlayerCommandPreprocessEvent event) {
-        if (!plugin.isFeatureActive("mute-command-block")) {
+        if (!plugin.isFeatureAvailable("mute-command-block")) {
             return;
         }
 
@@ -53,7 +53,7 @@ public class MuteCommandBlockListener implements Listener {
         }
 
         Policy current = policy();
-        if (!MuteCommandBlockPolicy.isBlocked(event.getMessage(), current.blockedCommands(), current.stripNamespace())) {
+        if (!MutedCommandPolicy.isBlocked(event.getMessage(), current.blockedCommands(), current.stripNamespace())) {
             return;
         }
 

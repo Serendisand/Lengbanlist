@@ -26,20 +26,24 @@ import java.util.Set;
  * <p>它同时管理两类提供者，两者走<b>完全相同</b>的注册路径：
  *
  * <ul>
- *   <li><b>内置</b>：仍是核心 jar 里的代码，由 {@link BuiltinExtensions} 注册。
+ *   <li><b>内置</b>：仍是核心 jar 里的代码，由 {@link BuiltinFeatureCatalog} 注册。
  *       它们存在的意义是让"功能由提供者声明"这件事从第一天就成立，
  *       这样 Phase 1-3 把它们搬出 jar 时不需要再改机制。</li>
  *   <li><b>外部</b>：独立的 Bukkit 插件，通过 {@code LengbanlistCore.enable} 注册。</li>
  * </ul>
  *
- * <p>它同时是<b>统一门控</b>的唯一入口：{@link #isFeatureActive(String)}
+ * <p>它同时是<b>统一门控</b>的唯一入口：{@link #isFeatureAvailable(String)}
  * 把"功能键"解析为"归属提供者 + 开关"两个条件。
  */
 public final class ExtensionRegistry {
 
     private final Lengbanlist plugin;
-    private final Map<String, Registration> byId = new LinkedHashMap<>();
-    private final Map<String, Registration> byFeature = new LinkedHashMap<>();
+    // 注册/重载发生在主线程，isFeatureAvailable 会被异步聊天与 Web 线程调用；
+    // 用同步包装保住线程安全，同时保留 LinkedHashMap 的注册顺序。
+    private final Map<String, Registration> byId =
+            Collections.synchronizedMap(new LinkedHashMap<>());
+    private final Map<String, Registration> byFeature =
+            Collections.synchronizedMap(new LinkedHashMap<>());
 
     /** 注册表发生变化（新增/移除扩展）时回调，用于刷新命令表。 */
     private volatile Runnable onChanged;
@@ -85,7 +89,7 @@ public final class ExtensionRegistry {
         // 扩展主类通常同时是 Bukkit 插件（设计上如此），据此决定配置目录与日志前缀；
         // 内置提供者没有自己的插件，落在核心数据目录下的 extensions/ 里。
         Plugin owner = extension instanceof Plugin bukkitPlugin ? bukkitPlugin : null;
-        ExtensionContextImpl context = new ExtensionContextImpl(plugin, this, id, new Registrar(reg), reg.hooks, owner);
+        DefaultExtensionContext context = new DefaultExtensionContext(plugin, this, id, new Registrar(reg), reg.hooks, owner);
         reg.context = context;
         // 迁移必须赶在 onEnable 之前：扩展（尤其是 Lua）会在启用时把配置读进内存，
         // 之后再写文件，它这一轮看不到迁移结果。
@@ -109,7 +113,7 @@ public final class ExtensionRegistry {
             byFeature.putIfAbsent(spec.feature(), reg);
         }
         // 只提供钩子、没有命令的功能（如免疫系统）也要登记功能键归属，
-        // 否则 isFeatureActive 会把它当"未知功能"而只看向开关。
+        // 否则 isFeatureAvailable 会把它当"未知功能"而只看向开关。
         for (String feature : extension.features()) {
             if (feature != null && !feature.isBlank()) {
                 byFeature.putIfAbsent(feature, reg);
@@ -127,7 +131,9 @@ public final class ExtensionRegistry {
         }
         reg.enabled = false;
         reg.hooks.clear();
-        byFeature.values().removeIf(r -> r == reg);
+        synchronized (byFeature) {
+            byFeature.values().removeIf(r -> r == reg);
+        }
         try {
             reg.extension.onDisable();
         } catch (Exception e) {
@@ -137,7 +143,11 @@ public final class ExtensionRegistry {
     }
 
     public void unregisterAll() {
-        for (String id : new ArrayList<>(byId.keySet())) {
+        List<String> ids;
+        synchronized (byId) {
+            ids = new ArrayList<>(byId.keySet());
+        }
+        for (String id : ids) {
             unregister(id);
         }
     }
@@ -159,15 +169,22 @@ public final class ExtensionRegistry {
         return byId.containsKey(extensionId);
     }
 
-    public Set<String> ids() {
-        return Collections.unmodifiableSet(new LinkedHashSet<>(byId.keySet()));
+    public Set<String> getRegisteredExtensionIds() {
+        synchronized (byId) {
+            return Collections.unmodifiableSet(new LinkedHashSet<>(byId.keySet()));
+        }
     }
 
     /** 全部已注册扩展贡献的命令声明，按注册顺序（内置在前）。 */
-    public List<CommandSpec> commandSpecs() {        List<CommandSpec> specs = new ArrayList<>();
-        for (Registration reg : byId.values()) {
-            if (reg.enabled) {
-                specs.addAll(reg.commands);
+    public List<CommandSpec> commandSpecs() {
+        List<CommandSpec> specs = new ArrayList<>();
+        synchronized (byId) {
+            for (Registration reg : byId.values()) {
+                if (reg.enabled) {
+                    synchronized (reg) {
+                        specs.addAll(reg.commands);
+                    }
+                }
             }
         }
         return specs;
@@ -177,28 +194,30 @@ public final class ExtensionRegistry {
      * 外部 Java 扩展的快照，给 {@code /lban ext list} 用。
      *
      * <p>只列 {@code extension instanceof Plugin} 的扩展——内置提供者数量太多，Lua 扩展由
-     * {@code LuaLoader} 自己列，两边不重复。
+     * {@code LuaExtensionLoader} 自己列，两边不重复。
      */
     public List<ExtensionInfo> externalExtensions() {
         List<ExtensionInfo> result = new ArrayList<>();
-        for (Registration reg : byId.values()) {
-            if (!(reg.extension instanceof Plugin)) {
-                continue;
-            }
-            boolean selfGated = reg.extension instanceof SelfGatedExtension;
-            boolean on = reg.enabled && (selfGated
-                    ? ((SelfGatedExtension) reg.extension).isFeatureEnabled(reg.extension.id())
-                    : plugin.isFeatureEnabled(reg.extension.id()));
-            String configPath = "";
-            if (reg.context != null) {
-                try {
-                    configPath = reg.context.config().file().getPath();
-                } catch (Exception e) {
-                    configPath = "";
+        synchronized (byId) {
+            for (Registration reg : byId.values()) {
+                if (!(reg.extension instanceof Plugin)) {
+                    continue;
                 }
+                boolean selfGated = reg.extension instanceof SelfGatedExtension;
+                boolean on = reg.enabled && (selfGated
+                        ? ((SelfGatedExtension) reg.extension).isFeatureEnabled(reg.extension.id())
+                        : plugin.isFeatureSwitchOn(reg.extension.id()));
+                String configPath = "";
+                if (reg.context != null) {
+                    try {
+                        configPath = reg.context.config().file().getPath();
+                    } catch (Exception e) {
+                        configPath = "";
+                    }
+                }
+                result.add(new ExtensionInfo(reg.extension.id(), reg.extension.name(),
+                        reg.extension.version(), on, configPath));
             }
-            result.add(new ExtensionInfo(reg.extension.id(), reg.extension.name(),
-                    reg.extension.version(), on, configPath));
         }
         return result;
     }
@@ -207,7 +226,7 @@ public final class ExtensionRegistry {
      * 打开/关闭一个外部 Java 扩展：写它自己配置里的 {@code enabled}，再刷新命令表。
      *
      * <p>不卸载扩展——注册表里的钩子仍然在，但门控每次现读配置，所以关掉后立即失效；
-     * 重新打开时命令会重新注册。监听器需要扩展自己在入口查 {@code isFeatureActive}。
+     * 重新打开时命令会重新注册。监听器需要扩展自己在入口查 {@code isFeatureAvailable}。
      *
      * @return 不是外部 Java 扩展（或写配置失败）时返回 false
      */
@@ -235,7 +254,7 @@ public final class ExtensionRegistry {
     }
 
     /** 某个功能键归属的扩展 id；未知返回 {@code null}。 */
-    public String ownerOf(String feature) {
+    public String getFeatureOwnerId(String feature) {
         Registration reg = byFeature.get(feature);
         return reg == null ? null : reg.extension.id();
     }
@@ -246,7 +265,7 @@ public final class ExtensionRegistry {
      * <p>没有归属扩展、或该扩展没注册这种钩子时返回 {@code null}——
      * 调用方据此回落到默认行为，这正是"扩展缺席不等于功能失效"的实现方式。
      */
-    public <T> T hook(String feature, Class<T> type) {
+    public <T> T getHook(String feature, Class<T> type) {
         Registration reg = byFeature.get(feature);
         return reg == null ? null : reg.hooks.get(type);
     }
@@ -263,15 +282,15 @@ public final class ExtensionRegistry {
      *
      * <p>未知功能键沿用旧语义（只看开关），以免尚未登记的功能被静默关闭。
      */
-    public boolean isFeatureActive(String feature) {
+    public boolean isFeatureAvailable(String feature) {
         Registration reg = byFeature.get(feature);
         if (reg == null) {
             // 扩展在 onEnable 期间还没来得及把命令/功能键交上来，此时按 id 认领一次：
-            // context.isFeatureActive(自己的 id) 在启用过程中也要答得出来。
+            // context.isFeatureAvailable(自己的 id) 在启用过程中也要答得出来。
             reg = byId.get(feature);
         }
         if (reg == null) {
-            return plugin.isFeatureEnabled(feature);
+            return plugin.isFeatureSwitchOn(feature);
         }
         return reg.enabled && isEnabled(reg, feature);
     }
@@ -279,7 +298,7 @@ public final class ExtensionRegistry {
     private boolean isEnabled(Registration reg, String feature) {
         return reg.extension instanceof SelfGatedExtension self
                 ? self.isFeatureEnabled(feature)
-                : plugin.isFeatureEnabled(feature);
+                : plugin.isFeatureSwitchOn(feature);
     }
 
     /**
@@ -291,7 +310,7 @@ public final class ExtensionRegistry {
      */
     public boolean isBuiltinProvided(String feature) {
         Registration reg = byFeature.get(feature);
-        return reg != null && reg.extension instanceof BuiltinExtensions.CoreProvided;
+        return reg != null && reg.extension instanceof BuiltinFeatureCatalog.CoreProvided;
     }
 
     // ---------------------------------------------------------------- 内部
@@ -306,7 +325,7 @@ public final class ExtensionRegistry {
      * <p>要迁移的功能键必须由 {@link LengbanlistExtension#features()} 声明：
      * 命令里的功能键要到 {@code onEnable} 才交上来，赶不上迁移窗口。
      */
-    private void migrateLegacyToggles(LengbanlistExtension extension, ExtensionContextImpl context) {
+    private void migrateLegacyToggles(LengbanlistExtension extension, DefaultExtensionContext context) {
         if (!(extension instanceof SelfGatedExtension)) {
             return;
         }
@@ -315,6 +334,8 @@ public final class ExtensionRegistry {
             if (core == null) {
                 return;
             }
+            String legacyKey = null;
+            boolean legacyEnabled = true;
             for (String feature : extension.features()) {
                 if (feature == null || feature.isBlank()) {
                     continue;
@@ -323,19 +344,30 @@ public final class ExtensionRegistry {
                 if (!core.contains(key)) {
                     continue;
                 }
-                ExtensionConfig target = context.config();
-                if (target.raw().contains(key)) {
-                    plugin.getLogger().warning("config.yml 的 " + key
-                            + " 已废弃：开关现在由扩展 " + extension.id()
-                            + " 自己管，这一行可以删掉");
-                    continue;
+                if (legacyKey == null) {
+                    legacyKey = key;
+                    legacyEnabled = core.getBoolean(key, true);
+                } else if (legacyEnabled != core.getBoolean(key, true)) {
+                    plugin.getLogger().warning("config.yml 的 " + key + " 与 " + legacyKey
+                            + " 值不一致，迁移时以 " + legacyKey + " 为准");
                 }
-                boolean enabled = core.getBoolean(key, true);
-                target.raw().set(key, enabled);
-                target.save();
-                plugin.getLogger().info("已把 " + key + "=" + enabled
-                        + " 迁移到扩展 " + extension.id() + " 的配置");
             }
+            if (legacyKey == null) {
+                return;
+            }
+            ExtensionConfig target = context.config();
+            // 扩展自己的开关统一是顶层 enabled（LuaExtension 与 setExternalEnabled 都读写它）。
+            // 旧版把值搬成 features.<id>，扩展根本不读那个键，等于开关悄悄失效。
+            if (target.raw().contains("enabled")) {
+                plugin.getLogger().warning("config.yml 的 " + legacyKey
+                        + " 已废弃：开关现在由扩展 " + extension.id()
+                        + " 自己管（配置里的 enabled），这一行可以删掉");
+                return;
+            }
+            target.raw().set("enabled", legacyEnabled);
+            target.save();
+            plugin.getLogger().info("已把 config.yml 的 " + legacyKey
+                    + "=" + legacyEnabled + " 迁移为扩展 " + extension.id() + " 的 enabled");
         } catch (Exception e) {
             // 迁移失败最多是开关留在原处，绝不能让扩展加载失败
             plugin.getLogger().warning("迁移扩展 " + extension.id() + " 的旧开关失败: " + e);
@@ -345,9 +377,9 @@ public final class ExtensionRegistry {
     private static final class Registration {
         private final LengbanlistExtension extension;
         private final List<CommandSpec> commands = new ArrayList<>();
-        private final HookRegistryImpl hooks = new HookRegistryImpl();
+        private final ExtensionHookRegistry hooks = new ExtensionHookRegistry();
         private volatile boolean enabled = true;
-        private ExtensionContextImpl context;
+        private DefaultExtensionContext context;
 
         private Registration(LengbanlistExtension extension) {
             this.extension = extension;
@@ -372,14 +404,18 @@ public final class ExtensionRegistry {
                         + " feature=" + spec.feature() + " permission=" + spec.permission()
                         + " usage=" + spec.usage());
             }
-            // 同名命令覆盖而不是叠加，保证重复注册是幂等的
-            registration.commands.removeIf(existing -> existing.name().equals(spec.name()));
-            registration.commands.add(spec);
+            synchronized (registration) {
+                // 同名命令覆盖而不是叠加，保证重复注册是幂等的
+                registration.commands.removeIf(existing -> existing.name().equals(spec.name()));
+                registration.commands.add(spec);
+            }
         }
 
         @Override
         public List<String> registeredNames() {
-            return registration.commands.stream().map(CommandSpec::name).toList();
+            synchronized (registration) {
+                return registration.commands.stream().map(CommandSpec::name).toList();
+            }
         }
     }
 }

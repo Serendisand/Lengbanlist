@@ -28,7 +28,7 @@ class LuaSandboxTest {
     private final LuaSandbox sandbox = new LuaSandbox(printed::add);
 
     private LuaValue run(String source) {
-        return sandbox.run(sandbox.globals().load(source, "test"), LuaValue.NONE).arg1();
+        return sandbox.run(sandbox.getGlobals().load(source, "test"), LuaValue.NONE).arg1();
     }
 
     @Test
@@ -96,7 +96,7 @@ class LuaSandboxTest {
 
     @Test
     void budgetResetsBetweenCalls() {
-        LuaValue chunk = sandbox.globals().load(
+        LuaValue chunk = sandbox.getGlobals().load(
                 "local s = 0 for i = 1, 5000 do s = s + i end return s", "loop");
 
         for (int i = 0; i < 12; i++) {
@@ -112,7 +112,7 @@ class LuaSandboxTest {
      * 而不是构建卡死。
      */
     private void assertAborted(String source) {
-        LuaValue chunk = sandbox.globals().load(source, "runaway");
+        LuaValue chunk = sandbox.getGlobals().load(source, "runaway");
 
         LuaSandbox.Aborted aborted = assertTimeoutPreemptively(Duration.ofSeconds(20),
                 () -> assertThrows(LuaSandbox.Aborted.class,
@@ -128,15 +128,15 @@ class LuaSandboxTest {
         Varargs colonStyle = LuaValue.varargsOf(
                 new LuaValue[]{new LuaTable(), LuaValue.valueOf("key"), LuaValue.valueOf("fallback")});
 
-        assertEquals("key", LuaValues.arg(dotStyle, 2).tojstring());
-        assertEquals("key", LuaValues.arg(colonStyle, 2).tojstring());
-        assertEquals("fallback", LuaValues.arg(dotStyle, 1).tojstring());
-        assertEquals("fallback", LuaValues.arg(colonStyle, 1).tojstring());
+        assertEquals("key", LuaValueConverter.arg(dotStyle, 2).tojstring());
+        assertEquals("key", LuaValueConverter.arg(colonStyle, 2).tojstring());
+        assertEquals("fallback", LuaValueConverter.arg(dotStyle, 1).tojstring());
+        assertEquals("fallback", LuaValueConverter.arg(colonStyle, 1).tojstring());
     }
 
     @Test
     void argHelperToleratesMissingArguments() {
-        assertTrue(LuaValues.arg(LuaValue.NONE, 1).isnil());
-        assertTrue(LuaValues.arg(LuaValue.varargsOf(new LuaValue[]{LuaValue.valueOf("only")}), 3).isnil());
+        assertTrue(LuaValueConverter.arg(LuaValue.NONE, 1).isnil());
+        assertTrue(LuaValueConverter.arg(LuaValue.varargsOf(new LuaValue[]{LuaValue.valueOf("only")}), 3).isnil());
     }
 }

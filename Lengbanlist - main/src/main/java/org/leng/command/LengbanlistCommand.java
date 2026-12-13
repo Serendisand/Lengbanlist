@@ -15,13 +15,14 @@ import org.leng.object.MuteEntry;
 import org.leng.object.ReportEntry;
 import org.leng.api.DurationPolicyHook;
 import org.leng.service.BanManager;
-import org.leng.service.BanMutationFeedback;
+import org.leng.service.BanResultFeedback;
 import org.leng.integration.ModelManager;
 import org.leng.integration.WebhookNotifier;
 import org.leng.models.Model;
-import org.leng.util.TimeUtils;
-import org.leng.util.Utils;
-import org.leng.util.IpMatcher;
+import org.leng.util.CommandTextUtils;
+import org.leng.util.MessageUtils;
+import org.leng.util.TimeFormats;
+import org.leng.util.IpPatternMatcher;
 
 import java.io.File;
 import java.util.Arrays;
@@ -47,7 +48,7 @@ public class LengbanlistCommand extends Command implements CommandExecutor, TabC
         Model currentModel = ModelManager.getInstance().getCurrentModel();
         if (args.length == 0) {
             if (!sender.hasPermission("lengbanlist.help")) {
-                Utils.sendMessage(sender, plugin.prefix() + "§c不是你的工作喵！");
+                MessageUtils.sendMessage(sender, plugin.getMessagePrefix() + "§c不是你的工作喵！");
                 return true;
             }
             currentModel.showHelp(sender);
@@ -55,35 +56,68 @@ public class LengbanlistCommand extends Command implements CommandExecutor, TabC
         }
 
         switch (args[0].toLowerCase(Locale.ROOT)) {
+            case "toggle":
+                if (!sender.hasPermission("lengbanlist.toggle")) {
+                    MessageUtils.sendMessage(sender, plugin.getMessagePrefix() + "§c不是你的工作喵！");
+                    return true;
+                }
+                if (!plugin.isFeatureAvailable("broadcast")) {
+                    plugin.sendFeatureDisabledMessage(sender);
+                    return true;
+                }
+                boolean enabled = !plugin.isAutoBroadcastEnabled();
+                plugin.setAutoBroadcastEnabled(enabled);
+                MessageUtils.sendMessage(sender, currentModel.toggleBroadcast(enabled));
+                plugin.getAuditManager().log(enabled ? "开启广播" : "关闭广播", CommandTextUtils.getSenderName(sender), "", "");
+                break;
+            case "a":
+                if (!sender.hasPermission("lengbanlist.broadcast")) {
+                    MessageUtils.sendMessage(sender, plugin.getMessagePrefix() + "§c不是你的工作喵！");
+                    return true;
+                }
+                if (!plugin.isFeatureAvailable("broadcast")) {
+                    plugin.sendFeatureDisabledMessage(sender);
+                    return true;
+                }
+                plugin.getBroadcastManager().broadcastNow(sender);
+                break;
             case "list":
-                if (!plugin.isFeatureEnabled("ban")) {
-                    plugin.sendFeatureDisabled(sender);
+                if (!plugin.isFeatureSwitchOn("ban")) {
+                    plugin.sendFeatureDisabledMessage(sender);
                     return true;
                 }
                 if (!sender.hasPermission("lengbanlist.list")) {
-                    Utils.sendMessage(sender, plugin.prefix() + "§c不是你的工作喵！");
+                    MessageUtils.sendMessage(sender, plugin.getMessagePrefix() + "§c不是你的工作喵！");
                     return true;
                 }
                 showBanList(sender);
                 break;
             case "reload":
                 if (!sender.hasPermission("lengbanlist.reload")) {
-                    Utils.sendMessage(sender, plugin.prefix() + "§c不是你的工作喵！");
+                    MessageUtils.sendMessage(sender, plugin.getMessagePrefix() + "§c不是你的工作喵！");
                     return true;
                 }
-                if (!plugin.isFeatureActive("reload")) {
-                    plugin.sendFeatureDisabled(sender);
+                if (!plugin.isFeatureAvailable("reload")) {
+                    plugin.sendFeatureDisabledMessage(sender);
                     return true;
                 }
                 plugin.reloadConfig();
                 if (plugin.getWarnManager() != null) {
                     plugin.getWarnManager().reloadPolicy();
                 }
-                if (plugin.getLuaLoader() != null) {
-                    plugin.getLuaLoader().reload();
+                if (plugin.getLuaExtensionLoader() != null) {
+                    plugin.getLuaExtensionLoader().reload();
                 }
                 ModelManager.getInstance().reloadModel();
 
+                File broadcastFile = new File(plugin.getDataFolder(), "broadcast.yml");
+                if (broadcastFile.exists()) {
+                    try {
+                        plugin.reloadBroadcastConfig(broadcastFile);
+                    } catch (Exception e) {
+                        plugin.getLogger().warning("重载broadcast.yml失败: " + e.getMessage());
+                    }
+                }
                 File chatConfigFile = new File(plugin.getDataFolder(), "chatconfig.yml");
                 if (chatConfigFile.exists()) {
                     try {
@@ -94,13 +128,14 @@ public class LengbanlistCommand extends Command implements CommandExecutor, TabC
                 }
                 plugin.refreshFeatureCommands();
                 plugin.invalidateListenerConfigCaches();
-                Utils.sendMessage(sender, currentModel.reloadConfig());
+                // 模型文件可能刚被重新加载，提示文案要取新的当前模型对象。
+                MessageUtils.sendMessage(sender, ModelManager.getInstance().getCurrentModel().formatReloadSuccessMessage());
                 plugin.reloadWebServer();
 
                 if (plugin.getThemeManager() != null) {
                     plugin.getThemeManager().load();
                 }
-                org.leng.util.PlayerProfileHelper.clearCache();
+                org.leng.util.PlayerProfileResolver.clearCache();
                 if (plugin.getMuteManager() != null) {
                     plugin.getMuteManager().reloadMuteCache();
                 }
@@ -114,8 +149,8 @@ public class LengbanlistCommand extends Command implements CommandExecutor, TabC
                 if (plugin.getChatListener() != null) {
                     plugin.getChatListener().invalidateFilterCache();
                 }
-                if (plugin.getModelCloudManager() != null) {
-                    plugin.getModelCloudManager().cachedIndexOnly();
+                if (plugin.getModelMarketClient() != null) {
+                    plugin.getModelMarketClient().getCachedIndex();
                 }
                 plugin.restartScheduledTasks();
                 if (plugin.getWebServer() != null) {
@@ -124,20 +159,20 @@ public class LengbanlistCommand extends Command implements CommandExecutor, TabC
                 break;
             case "add": {
                 int probeOffset = (args.length >= 2 && args[1].equalsIgnoreCase("-s")) ? 2 : 1;
-                if (args.length > probeOffset && IpMatcher.looksLikeIp(args[probeOffset])) {
-                    if (!plugin.isFeatureEnabled("ban-ip")) {
-                        plugin.sendFeatureDisabled(sender);
+                if (args.length > probeOffset && IpPatternMatcher.looksLikeIp(args[probeOffset])) {
+                    if (!plugin.isFeatureSwitchOn("ban-ip")) {
+                        plugin.sendFeatureDisabledMessage(sender);
                         return true;
                     }
                 } else {
-                    if (!plugin.isFeatureEnabled("ban")) {
-                        plugin.sendFeatureDisabled(sender);
+                    if (!plugin.isFeatureSwitchOn("ban")) {
+                        plugin.sendFeatureDisabledMessage(sender);
                         return true;
                     }
                 }
 
                 if (!sender.hasPermission("lengbanlist.ban") && !sender.hasPermission("lengbanlist.banip")) {
-                    Utils.sendMessage(sender, plugin.prefix() + "§c不是你的工作喵！");
+                    MessageUtils.sendMessage(sender, plugin.getMessagePrefix() + "§c不是你的工作喵！");
                     return true;
                 }
                 String[] delegateArgs = Arrays.copyOfRange(args, 1, args.length);
@@ -147,7 +182,7 @@ public class LengbanlistCommand extends Command implements CommandExecutor, TabC
                     ipOffset = 1;
                 }
                 boolean isIp = delegateArgs.length > ipOffset && (
-                        IpMatcher.isValidIpOrCidrOrWildcard(delegateArgs[ipOffset])
+                        IpPatternMatcher.isValidIpOrCidrOrWildcard(delegateArgs[ipOffset])
                                 || delegateArgs[ipOffset].contains(":"));
                 if (isIp) {
                     return new BanCommands.BanIp(plugin).onCommand(sender, null, label, delegateArgs);
@@ -155,29 +190,29 @@ public class LengbanlistCommand extends Command implements CommandExecutor, TabC
                 return new BanCommands.Ban(plugin).onCommand(sender, null, label, delegateArgs);
             }
             case "remove":
-                if (!plugin.isFeatureEnabled("unban")) {
-                    plugin.sendFeatureDisabled(sender);
+                if (!plugin.isFeatureSwitchOn("unban")) {
+                    plugin.sendFeatureDisabledMessage(sender);
                     return true;
                 }
                 if (!sender.hasPermission("lengbanlist.unban")) {
-                    Utils.sendMessage(sender, plugin.prefix() + "§c不是你的工作喵！");
+                    MessageUtils.sendMessage(sender, plugin.getMessagePrefix() + "§c不是你的工作喵！");
                     return true;
                 }
                 return new BanCommands.Unban(plugin).onCommand(sender, null, label, Arrays.copyOfRange(args, 1, args.length));
             case "help":
                 if (!sender.hasPermission("lengbanlist.help")) {
-                    Utils.sendMessage(sender, plugin.prefix() + "§c不是你的工作喵！");
+                    MessageUtils.sendMessage(sender, plugin.getMessagePrefix() + "§c不是你的工作喵！");
                     return true;
                 }
                 currentModel.showHelp(sender);
                 break;
             case "open":
-                if (!plugin.isFeatureEnabled("chest-ui")) {
-                    plugin.sendFeatureDisabled(sender);
+                if (!plugin.isFeatureSwitchOn("chest-ui")) {
+                    plugin.sendFeatureDisabledMessage(sender);
                     return true;
                 }
                 if (!sender.hasPermission("lengbanlist.open")) {
-                    Utils.sendMessage(sender, plugin.prefix() + "§c不是你的工作喵！");
+                    MessageUtils.sendMessage(sender, plugin.getMessagePrefix() + "§c不是你的工作喵！");
                     return true;
                 }
                 if (sender instanceof Player) {
@@ -185,31 +220,31 @@ public class LengbanlistCommand extends Command implements CommandExecutor, TabC
                     player.playSound(player.getLocation(), org.bukkit.Sound.BLOCK_NOTE_BLOCK_PLING, 1.0f, 1.0f);
                     guiCommand.openChestUI(player);
                 } else {
-                    Utils.sendMessage(sender, plugin.prefix() + "§c此命令只能由玩家执行。");
+                    MessageUtils.sendMessage(sender, plugin.getMessagePrefix() + "§c此命令只能由玩家执行。");
                 }
                 break;
             case "getip":
-                if (!plugin.isFeatureEnabled("getip")) {
-                    plugin.sendFeatureDisabled(sender);
+                if (!plugin.isFeatureSwitchOn("getip")) {
+                    plugin.sendFeatureDisabledMessage(sender);
                     return true;
                 }
                 if (!sender.hasPermission("lengbanlist.getip")) {
-                    Utils.sendMessage(sender, plugin.prefix() + "§c不是你的工作喵！");
+                    MessageUtils.sendMessage(sender, plugin.getMessagePrefix() + "§c不是你的工作喵！");
                     return true;
                 }
                 return new QueryCommands.GetIp(plugin).onCommand(sender, null, label, Arrays.copyOfRange(args, 1, args.length));
             case "model":
-                if (!plugin.isFeatureEnabled("model")) {
-                    plugin.sendFeatureDisabled(sender);
+                if (!plugin.isFeatureSwitchOn("model")) {
+                    plugin.sendFeatureDisabledMessage(sender);
                     return true;
                 }
                 if (!sender.hasPermission("lengbanlist.model")) {
-                    Utils.sendMessage(sender, plugin.prefix() + "§c不是你的工作喵！");
+                    MessageUtils.sendMessage(sender, plugin.getMessagePrefix() + "§c不是你的工作喵！");
                     return true;
                 }
                 if (args.length < 2) {
-                    Utils.sendMessage(sender, plugin.prefix() + "§c§l命令格式不对喵，正确格式/lban model <模型名称>");
-                    Utils.sendMessage(sender, availableModelsText());
+                    MessageUtils.sendMessage(sender, plugin.getMessagePrefix() + "§c§l命令格式不对喵，正确格式/lban model <模型名称>");
+                    MessageUtils.sendMessage(sender, availableModelsText());
                     return true;
                 }
                 String modelName = args[1];
@@ -217,76 +252,76 @@ public class LengbanlistCommand extends Command implements CommandExecutor, TabC
                         .get(modelName.toLowerCase(java.util.Locale.ROOT));
                 if (selected != null) {
                     ModelManager.switchModel(modelName);
-                    Utils.sendMessage(sender, plugin.prefix() + "§a已切换到模型: " + selected.getName());
+                    MessageUtils.sendMessage(sender, plugin.getMessagePrefix() + "§a已切换到模型: " + selected.getName());
                 } else {
-                    Utils.sendMessage(sender, plugin.prefix() + "§c不认识这个模型喵。");
-                    Utils.sendMessage(sender, availableModelsText());
+                    MessageUtils.sendMessage(sender, plugin.getMessagePrefix() + "§c不认识这个模型喵。");
+                    MessageUtils.sendMessage(sender, availableModelsText());
                 }
                 break;
             case "models":
                 if (!sender.hasPermission("lengbanlist.model")) {
-                    Utils.sendMessage(sender, plugin.prefix() + "§c不是你的工作喵！");
+                    MessageUtils.sendMessage(sender, plugin.getMessagePrefix() + "§c不是你的工作喵！");
                     return true;
                 }
-                if (!plugin.isFeatureActive("model")) {
-                    plugin.sendFeatureDisabled(sender);
+                if (!plugin.isFeatureAvailable("model")) {
+                    plugin.sendFeatureDisabledMessage(sender);
                     return true;
                 }
                 return new ModelsCommand(plugin).onCommand(sender, null, label, Arrays.copyOfRange(args, 1, args.length));
             case "mute":
-                if (!plugin.isFeatureEnabled("mute")) {
-                    plugin.sendFeatureDisabled(sender);
+                if (!plugin.isFeatureSwitchOn("mute")) {
+                    plugin.sendFeatureDisabledMessage(sender);
                     return true;
                 }
                 if (!sender.hasPermission("lengbanlist.mute")) {
-                    Utils.sendMessage(sender, plugin.prefix() + "§c不是你的工作喵！");
+                    MessageUtils.sendMessage(sender, plugin.getMessagePrefix() + "§c不是你的工作喵！");
                     return true;
                 }
                 return new MuteCommands.Mute(plugin).onCommand(sender, null, label, Arrays.copyOfRange(args, 1, args.length));
             case "unmute":
-                if (!plugin.isFeatureEnabled("mute")) {
-                    plugin.sendFeatureDisabled(sender);
+                if (!plugin.isFeatureSwitchOn("mute")) {
+                    plugin.sendFeatureDisabledMessage(sender);
                     return true;
                 }
                 if (!sender.hasPermission("lengbanlist.mute")) {
-                    Utils.sendMessage(sender, plugin.prefix() + "§c不是你的工作喵！");
+                    MessageUtils.sendMessage(sender, plugin.getMessagePrefix() + "§c不是你的工作喵！");
                     return true;
                 }
                 return new MuteCommands.Unmute(plugin).onCommand(sender, null, label, Arrays.copyOfRange(args, 1, args.length));
             case "list-mute":
-                if (!plugin.isFeatureEnabled("mute")) {
-                    plugin.sendFeatureDisabled(sender);
+                if (!plugin.isFeatureSwitchOn("mute")) {
+                    plugin.sendFeatureDisabledMessage(sender);
                     return true;
                 }
                 if (!sender.hasPermission("lengbanlist.listmute")) {
-                    Utils.sendMessage(sender, plugin.prefix() + "§c不是你的工作喵！");
+                    MessageUtils.sendMessage(sender, plugin.getMessagePrefix() + "§c不是你的工作喵！");
                     return true;
                 }
                 showMuteList(sender);
                 break;
             case "warn":
-                if (!plugin.isFeatureEnabled("warn")) {
-                    plugin.sendFeatureDisabled(sender);
+                if (!plugin.isFeatureSwitchOn("warn")) {
+                    plugin.sendFeatureDisabledMessage(sender);
                     return true;
                 }
                 if (!sender.hasPermission("lengbanlist.warn")) {
-                    Utils.sendMessage(sender, plugin.prefix() + "§c不是你的工作喵！");
+                    MessageUtils.sendMessage(sender, plugin.getMessagePrefix() + "§c不是你的工作喵！");
                     return true;
                 }
                 return new WarnCommands.Warn(plugin).onCommand(sender, null, label, Arrays.copyOfRange(args, 1, args.length));
             case "unwarn":
-                if (!plugin.isFeatureEnabled("unwarn")) {
-                    plugin.sendFeatureDisabled(sender);
+                if (!plugin.isFeatureSwitchOn("unwarn")) {
+                    plugin.sendFeatureDisabledMessage(sender);
                     return true;
                 }
                 if (!sender.hasPermission("lengbanlist.unwarn")) {
-                    Utils.sendMessage(sender, plugin.prefix() + "§c不是你的工作喵！");
+                    MessageUtils.sendMessage(sender, plugin.getMessagePrefix() + "§c不是你的工作喵！");
                     return true;
                 }
                 return new WarnCommands.Unwarn(plugin).onCommand(sender, null, label, Arrays.copyOfRange(args, 1, args.length));
             case "report":
                 if (!(sender instanceof Player)) {
-                    Utils.sendMessage(sender, plugin.prefix() + "§c此命令只能由玩家执行。");
+                    MessageUtils.sendMessage(sender, plugin.getMessagePrefix() + "§c此命令只能由玩家执行。");
                     return true;
                 }
 
@@ -297,81 +332,81 @@ public class LengbanlistCommand extends Command implements CommandExecutor, TabC
             case "unfreeze":
                 return new FreezeCommands.Unfreeze(plugin).onCommand(sender, this, label, Arrays.copyOfRange(args, 1, args.length));
             case "admin":
-                if (!plugin.isFeatureEnabled("admin")) {
-                    plugin.sendFeatureDisabled(sender);
+                if (!plugin.isFeatureSwitchOn("admin")) {
+                    plugin.sendFeatureDisabledMessage(sender);
                     return true;
                 }
                 if (!sender.hasPermission("lengbanlist.admin")) {
-                    Utils.sendMessage(sender, plugin.prefix() + "§c不是你的工作喵！");
+                    MessageUtils.sendMessage(sender, plugin.getMessagePrefix() + "§c不是你的工作喵！");
                     return true;
                 }
                 new ReportCommands.AdminReport(plugin).onCommand(sender, this, label, args);
                 break;
             case "check":
-                if (!plugin.isFeatureEnabled("check")) {
-                    plugin.sendFeatureDisabled(sender);
+                if (!plugin.isFeatureSwitchOn("check")) {
+                    plugin.sendFeatureDisabledMessage(sender);
                     return true;
                 }
                 if (!sender.hasPermission("lengbanlist.check")) {
-                    Utils.sendMessage(sender, plugin.prefix() + "§c不是你的工作喵！");
+                    MessageUtils.sendMessage(sender, plugin.getMessagePrefix() + "§c不是你的工作喵！");
                     return true;
                 }
                 if (args.length < 2) {
-                    Utils.sendMessage(sender, plugin.prefix() + "§c§l命令格式不对喵，正确格式：/lban check <玩家名/IP>");
+                    MessageUtils.sendMessage(sender, plugin.getMessagePrefix() + "§c§l命令格式不对喵，正确格式：/lban check <玩家名/IP>");
                     return true;
                 }
                 String checkTarget = args[1];
-                String normalizedCheck = IpMatcher.normalizeIpOrCidr(checkTarget);
+                String normalizedCheck = IpPatternMatcher.normalizeIpOrCidr(checkTarget);
                 if (normalizedCheck != null) checkTarget = normalizedCheck;
                 QueryCommands.Check checkCommand = new QueryCommands.Check(plugin);
                 checkCommand.execute(sender, "check", new String[]{checkTarget});
                 break;
             case "info":
-                if (!plugin.isFeatureEnabled("info")) {
-                    plugin.sendFeatureDisabled(sender);
+                if (!plugin.isFeatureSwitchOn("info")) {
+                    plugin.sendFeatureDisabledMessage(sender);
                     return true;
                 }
                 if (!sender.hasPermission("lengbanlist.info")) {
-                    Utils.sendMessage(sender, plugin.prefix() + "§c不是你的工作喵！");
+                    MessageUtils.sendMessage(sender, plugin.getMessagePrefix() + "§c不是你的工作喵！");
                     return true;
                 }
                 return new QueryCommands.Info(plugin).onCommand(sender, null, "info", new String[0]);
             case "history":
-                if (!plugin.isFeatureEnabled("history")) {
-                    plugin.sendFeatureDisabled(sender);
+                if (!plugin.isFeatureSwitchOn("history")) {
+                    plugin.sendFeatureDisabledMessage(sender);
                     return true;
                 }
                 if (!sender.hasPermission("lengbanlist.history")) {
-                    Utils.sendMessage(sender, plugin.prefix() + "§c不是你的工作喵！");
+                    MessageUtils.sendMessage(sender, plugin.getMessagePrefix() + "§c不是你的工作喵！");
                     return true;
                 }
                 if (args.length < 2) {
-                    Utils.sendMessage(sender, plugin.prefix() + "§c用法喵: /lban history <玩家名>");
+                    MessageUtils.sendMessage(sender, plugin.getMessagePrefix() + "§c用法喵: /lban history <玩家名>");
                     return true;
                 }
                 String[] histArgs = Arrays.copyOfRange(args, 1, args.length);
                 if (histArgs.length > 0) {
                     String histTarget = histArgs[0];
-                    String normalizedHist = IpMatcher.normalizeIpOrCidr(histTarget);
+                    String normalizedHist = IpPatternMatcher.normalizeIpOrCidr(histTarget);
                     if (normalizedHist != null) histArgs[0] = normalizedHist;
                 }
                 return new QueryCommands.History(plugin).onCommand(sender, this, "history", histArgs);
             case "audit":
-                if (!plugin.isFeatureEnabled("audit")) {
-                    plugin.sendFeatureDisabled(sender);
+                if (!plugin.isFeatureSwitchOn("audit")) {
+                    plugin.sendFeatureDisabledMessage(sender);
                     return true;
                 }
                 if (!sender.hasPermission("lengbanlist.audit")) {
-                    Utils.sendMessage(sender, plugin.prefix() + "§c不是你的工作喵！");
+                    MessageUtils.sendMessage(sender, plugin.getMessagePrefix() + "§c不是你的工作喵！");
                     return true;
                 }
                 if (args.length >= 2 && args[1].equalsIgnoreCase("export")) {
-                    if (!plugin.isFeatureEnabled("export")) {
-                        plugin.sendFeatureDisabled(sender);
+                    if (!plugin.isFeatureSwitchOn("export")) {
+                        plugin.sendFeatureDisabledMessage(sender);
                         return true;
                     }
                     if (!sender.hasPermission("lengbanlist.export")) {
-                        Utils.sendMessage(sender, plugin.prefix() + "§c不是你的工作喵！");
+                        MessageUtils.sendMessage(sender, plugin.getMessagePrefix() + "§c不是你的工作喵！");
                         return true;
                     }
                     int auditExportLimit = 0;
@@ -379,7 +414,7 @@ public class LengbanlistCommand extends Command implements CommandExecutor, TabC
                         try {
                             auditExportLimit = Integer.parseInt(args[2]);
                         } catch (NumberFormatException e) {
-                            Utils.sendMessage(sender, plugin.prefix() + "§c§l导出数量格式不对喵，正确格式: /lban audit export [数量]");
+                            MessageUtils.sendMessage(sender, plugin.getMessagePrefix() + "§c§l导出数量格式不对喵，正确格式: /lban audit export [数量]");
                             return true;
                         }
                     }
@@ -388,11 +423,11 @@ public class LengbanlistCommand extends Command implements CommandExecutor, TabC
                 }
                 if (args.length >= 2 && args[1].equalsIgnoreCase("verify")) {
                     if (!sender.hasPermission("lengbanlist.export")) {
-                        Utils.sendMessage(sender, plugin.prefix() + "§c不是你的工作喵！");
+                        MessageUtils.sendMessage(sender, plugin.getMessagePrefix() + "§c不是你的工作喵！");
                         return true;
                     }
-                    if (!plugin.isFeatureActive("export")) {
-                        plugin.sendFeatureDisabled(sender);
+                    if (!plugin.isFeatureAvailable("export")) {
+                        plugin.sendFeatureDisabledMessage(sender);
                         return true;
                     }
                     plugin.getAuditManager().verifyAudit(sender);
@@ -401,28 +436,28 @@ public class LengbanlistCommand extends Command implements CommandExecutor, TabC
                 String auditFilter = args.length >= 2 ? args[1] : "";
                 List<AuditEntry> auditLogs = plugin.getAuditManager().getLogsByActor(auditFilter, 20);
                 if (auditLogs.isEmpty()) {
-                    Utils.sendMessage(sender, plugin.prefix() + "§c暂无审计记录" + (auditFilter.isEmpty() ? "" : " (操作人: " + auditFilter + ")"));
+                    MessageUtils.sendMessage(sender, plugin.getMessagePrefix() + "§c暂无审计记录" + (auditFilter.isEmpty() ? "" : " (操作人: " + auditFilter + ")"));
                     return true;
                 }
-                Utils.sendMessage(sender, "§7--§bLengbanlist 审计日志" + (auditFilter.isEmpty() ? "" : " (操作人: §f" + auditFilter + "§b)") + "§7--");
+                MessageUtils.sendMessage(sender, "§7--§bLengbanlist 审计日志" + (auditFilter.isEmpty() ? "" : " (操作人: §f" + auditFilter + "§b)") + "§7--");
                 for (AuditEntry auditEntry : auditLogs) {
                     String mark = auditEntry.isSuccess() ? "§a[成功]" : "§c[失败]";
                     String serverTag = auditEntry.getServer().isEmpty() ? "" : "§8@" + auditEntry.getServer();
-                    Utils.sendMessage(sender, mark + " §7[" + TimeUtils.timestampToReadable(auditEntry.getTimestamp()) + "] §e" + auditEntry.getAction() + " §f" + auditEntry.getActor() + serverTag + " §7→ §f" + auditEntry.getTarget() + " §7" + auditEntry.getReason());
+                    MessageUtils.sendMessage(sender, mark + " §7[" + TimeFormats.formatTimestamp(auditEntry.getTimestamp()) + "] §e" + auditEntry.getAction() + " §f" + auditEntry.getActor() + serverTag + " §7→ §f" + auditEntry.getTarget() + " §7" + auditEntry.getReason());
                 }
                 break;
             case "webhook":
                 if (!sender.hasPermission("lengbanlist.webhook")) {
-                    Utils.sendMessage(sender, plugin.prefix() + "§c不是你的工作喵！");
+                    MessageUtils.sendMessage(sender, plugin.getMessagePrefix() + "§c不是你的工作喵！");
                     return true;
                 }
-                if (!plugin.isFeatureEnabled("webhook-events")) {
-                    plugin.sendFeatureDisabled(sender);
+                if (!plugin.isFeatureSwitchOn("webhook-events")) {
+                    plugin.sendFeatureDisabledMessage(sender);
                     return true;
                 }
                 if (args.length >= 2 && args[1].equalsIgnoreCase("test")) {
                     if (plugin.getWebhookNotifier() == null) {
-                        Utils.sendMessage(sender, plugin.prefix() + "§cWebhook 模块尚未初始化。");
+                        MessageUtils.sendMessage(sender, plugin.getMessagePrefix() + "§cWebhook 模块尚未初始化。");
                         break;
                     }
                     plugin.getWebhookNotifier().sendTest(sender);
@@ -431,31 +466,44 @@ public class LengbanlistCommand extends Command implements CommandExecutor, TabC
                 showWebhookStatus(sender);
                 break;
             case "handle":
-                if (!plugin.isFeatureEnabled("admin")) {
-                    plugin.sendFeatureDisabled(sender);
+                if (!plugin.isFeatureSwitchOn("admin")) {
+                    plugin.sendFeatureDisabledMessage(sender);
                     return true;
                 }
                 if (!sender.hasPermission("lengbanlist.admin")) {
-                    Utils.sendMessage(sender, plugin.prefix() + "§c不是你的工作喵！");
+                    MessageUtils.sendMessage(sender, plugin.getMessagePrefix() + "§c不是你的工作喵！");
                     return true;
                 }
                 if (args.length < 3) {
-                    Utils.sendMessage(sender, plugin.prefix() + "§c§l命令格式不对喵，正确格式: /lban handle <举报ID> <时间/auto/forever> [原因]");
+                    MessageUtils.sendMessage(sender, plugin.getMessagePrefix() + "§c§l命令格式不对喵，正确格式: /lban handle <举报ID> <时间/auto/forever> [原因]");
                     return true;
                 }
                 ReportEntry handleReport = plugin.getReportManager().getReport(args[1]);
                 if (handleReport == null) {
-                    Utils.sendMessage(sender, plugin.prefix() + "§c未找到举报编号: " + args[1]);
+                    MessageUtils.sendMessage(sender, plugin.getMessagePrefix() + "§c未找到举报编号: " + args[1]);
                     return true;
                 }
                 String handleStatus = handleReport.getStatus();
                 if (handleStatus == null || (!handleStatus.equals("未处理") && !handleStatus.equals("受理中") && !handleStatus.equals("已读"))) {
-                    Utils.sendMessage(sender, plugin.prefix() + "§c该举报已处理，无法再次操作。");
+                    MessageUtils.sendMessage(sender, plugin.getMessagePrefix() + "§c该举报已处理，无法再次操作。");
                     return true;
                 }
                 String handleTarget = handleReport.getTarget();
-                if (!plugin.getPunishmentGate().canPunish(sender, handleTarget)) {
-                    Utils.sendMessage(sender, plugin.getModelManager().getCurrentModel().getImmunityDenied(handleTarget));
+                boolean handleIpTarget = IpPatternMatcher.isValidIpOrCidrOrWildcard(handleTarget);
+                // 处理举报也是一次封禁，必须服从与 /ban、/ban-ip 相同的功能开关、权限与免疫权重。
+                if (!plugin.isFeatureAvailable(handleIpTarget ? "ban-ip" : "ban")) {
+                    plugin.sendFeatureDisabledMessage(sender);
+                    return true;
+                }
+                if (!sender.hasPermission(handleIpTarget ? "lengbanlist.banip" : "lengbanlist.ban")) {
+                    MessageUtils.sendMessage(sender, plugin.getMessagePrefix() + "§c不是你的工作喵！");
+                    return true;
+                }
+                if (handleIpTarget
+                        ? !plugin.getPunishmentGate().canPunishIpTarget(
+                                plugin.getPunishmentGate().getStaffPriority(sender), handleTarget)
+                        : !plugin.getPunishmentGate().canPunish(sender, handleTarget)) {
+                    MessageUtils.sendMessage(sender, plugin.getModelManager().getCurrentModel().formatImmunityDenied(handleTarget));
                     return true;
                 }
                 boolean handleAuto = args[2].equalsIgnoreCase("auto");
@@ -465,83 +513,83 @@ public class LengbanlistCommand extends Command implements CommandExecutor, TabC
                     if (args[2].equalsIgnoreCase("forever")) {
                         handleEndTime = Long.MAX_VALUE;
                     } else if (handleAuto) {
-                        handleEscalationResult = IpMatcher.isValidIpOrCidrOrWildcard(handleTarget)
+                        handleEscalationResult = handleIpTarget
                                 ? plugin.getDurationPolicy().autoIpBan(handleTarget)
                                 : plugin.getDurationPolicy().autoBan(handleTarget);
-                        handleEndTime = TimeUtils.calculateEndTime(handleEscalationResult.durationMillis());
+                        handleEndTime = TimeFormats.calculateEndTime(handleEscalationResult.durationMillis());
                     } else {
-                        long handleDuration = TimeUtils.parseDurationToMillis(args[2]);
+                        long handleDuration = TimeFormats.parseDurationToMillis(args[2]);
                         if (handleDuration <= 0) {
-                            Utils.sendMessage(sender, plugin.prefix() + "§c时间格式无效喵，请使用：10s, 5m, 2h, 7d, 1w, 1M, 1y, forever, auto");
+                            MessageUtils.sendMessage(sender, plugin.getMessagePrefix() + "§c时间格式无效喵，请使用：10s, 5m, 2h, 7d, 1w, 1M, 1y, forever, auto");
                             return true;
                         }
-                        handleEndTime = TimeUtils.calculateEndTime(handleDuration);
+                        handleEndTime = TimeFormats.calculateEndTime(handleDuration);
                     }
                     String handleReason = args.length > 3 ? String.join(" ", Arrays.copyOfRange(args, 3, args.length)) : handleReport.getReason();
                     BanManager.BanMutationResult handleResult = plugin.getReportManager().tryBanFromReport(
-                            handleReport, Utils.getSenderName(sender), handleEndTime, handleReason, handleAuto);
+                            handleReport, CommandTextUtils.getSenderName(sender), handleEndTime, handleReason, handleAuto);
                     if (!handleResult.isApplied()) {
-                        BanMutationFeedback.sendFailure(sender, handleResult, handleTarget, IpMatcher.isValidIpOrCidrOrWildcard(handleTarget));
+                        BanResultFeedback.sendFailure(sender, handleResult, handleTarget, handleIpTarget);
                         break;
                     }
                     if (handleEscalationResult != null && handleEscalationResult.offenseCount() > 0) {
-                        Utils.sendMessage(sender, currentModel.onEscalatedBan(handleTarget,
+                        MessageUtils.sendMessage(sender, currentModel.formatEscalatedBan(handleTarget,
                                 handleEscalationResult.offenseCount(),
-                                TimeUtils.formatDuration(handleEscalationResult.durationMillis(), TimeUtils.isEnglishLocale())));
+                                TimeFormats.formatDuration(handleEscalationResult.durationMillis(), TimeFormats.isEnglishLocale())));
                     }
                     String handleDurationText = handleEndTime == Long.MAX_VALUE
-                            ? (TimeUtils.isEnglishLocale() ? "permanently" : "永久")
-                            : TimeUtils.formatDuration(handleEndTime - System.currentTimeMillis(), TimeUtils.isEnglishLocale());
-                    Utils.sendMessage(sender, plugin.prefix() + "§a已处理举报 " + handleReport.getId() + "，封禁玩家 " + handleTarget + "（" + handleDurationText + "）");
+                            ? (TimeFormats.isEnglishLocale() ? "permanently" : "永久")
+                            : TimeFormats.formatDuration(handleEndTime - System.currentTimeMillis(), TimeFormats.isEnglishLocale());
+                    MessageUtils.sendMessage(sender, plugin.getMessagePrefix() + "§a已处理举报 " + handleReport.getId() + "，封禁玩家 " + handleTarget + "（" + handleDurationText + "）");
                 } catch (IllegalArgumentException e) {
 
                     String detail = e.getMessage();
-                    Utils.sendMessage(sender, plugin.prefix() + "§c" + (detail == null ? "参数无效" : detail));
+                    MessageUtils.sendMessage(sender, plugin.getMessagePrefix() + "§c" + (detail == null ? "参数无效" : detail));
                 }
                 break;
             case "alts":
-                if (!plugin.isFeatureEnabled("alts")) {
-                    plugin.sendFeatureDisabled(sender);
+                if (!plugin.isFeatureSwitchOn("alts")) {
+                    plugin.sendFeatureDisabledMessage(sender);
                     return true;
                 }
                 if (!sender.hasPermission("lengbanlist.alts")) {
-                    Utils.sendMessage(sender, plugin.prefix() + "§c不是你的工作喵！");
+                    MessageUtils.sendMessage(sender, plugin.getMessagePrefix() + "§c不是你的工作喵！");
                     return true;
                 }
                 if (args.length < 2 || args[1].isEmpty()) {
-                    Utils.sendMessage(sender, plugin.prefix() + "§c§l命令格式不对喵，正确格式: /lban alts <玩家名>");
+                    MessageUtils.sendMessage(sender, plugin.getMessagePrefix() + "§c§l命令格式不对喵，正确格式: /lban alts <玩家名>");
                     return true;
                 }
-                if (IpMatcher.looksLikeIp(args[1])) {
-                    Utils.sendMessage(sender, plugin.prefix() + "§c§l参数应为玩家名，不能是 IP：/lban alts <玩家名>");
+                if (IpPatternMatcher.looksLikeIp(args[1])) {
+                    MessageUtils.sendMessage(sender, plugin.getMessagePrefix() + "§c§l参数应为玩家名，不能是 IP：/lban alts <玩家名>");
                     return true;
                 }
                 plugin.getAltsCommand().execute(sender, args[1]);
                 break;
             case "sync":
-                if (!plugin.isFeatureEnabled("sync")) {
-                    plugin.sendFeatureDisabled(sender);
+                if (!plugin.isFeatureSwitchOn("sync")) {
+                    plugin.sendFeatureDisabledMessage(sender);
                     return true;
                 }
                 if (!sender.hasPermission("lengbanlist.sync")) {
-                    Utils.sendMessage(sender, plugin.prefix() + "§c不是你的工作喵！");
+                    MessageUtils.sendMessage(sender, plugin.getMessagePrefix() + "§c不是你的工作喵！");
                     return true;
                 }
                 plugin.getSyncManager().execute(sender);
                 break;
             case "rollback":
-                if (!plugin.isFeatureEnabled("rollback")) {
-                    plugin.sendFeatureDisabled(sender);
+                if (!plugin.isFeatureSwitchOn("rollback")) {
+                    plugin.sendFeatureDisabledMessage(sender);
                     return true;
                 }
                 if (!sender.hasPermission("lengbanlist.rollback")) {
-                    Utils.sendMessage(sender, plugin.prefix() + "§c不是你的工作喵！");
+                    MessageUtils.sendMessage(sender, plugin.getMessagePrefix() + "§c不是你的工作喵！");
                     return true;
                 }
                 String[] rollbackArgs = args.length > 1 ? Arrays.copyOfRange(args, 1, args.length) : new String[0];
                 return new StaffCommands.Rollback(plugin).onCommand(sender, null, "lban rollback", rollbackArgs);
             case "ext":
-                return new LuaExtCommand(plugin).onCommand(sender, this, label,
+                return new LuaExtensionCommand(plugin).onCommand(sender, this, label,
                         args.length > 1 ? Arrays.copyOfRange(args, 1, args.length) : new String[0]);
             default:
                 // 扩展提供的子命令。放在所有内置分支之后：核心自己的子命令优先级更高，
@@ -552,12 +600,12 @@ public class LengbanlistCommand extends Command implements CommandExecutor, TabC
                     return true;
                 }
 
-                Utils.sendMessage(sender, plugin.prefix() + "§c未知子命令喵: §f" + args[0] + "§c，输入 §f/lban help §c看看能用什么喵。");
+                MessageUtils.sendMessage(sender, plugin.getMessagePrefix() + "§c未知子命令喵: §f" + args[0] + "§c，输入 §f/lban help §c看看能用什么喵。");
                 StringBuilder available = new StringBuilder("§6§l可用子命令： §b");
                 for (String s : subcommandSuggestions()) {
                     available.append(s).append(" ");
                 }
-                Utils.sendMessage(sender, available.toString());
+                MessageUtils.sendMessage(sender, available.toString());
                 break;
         }
         return true;
@@ -578,7 +626,7 @@ public class LengbanlistCommand extends Command implements CommandExecutor, TabC
             }
         } else if (args.length >= 2 && args[0].equalsIgnoreCase("ext")) {
 
-            return new LuaExtCommand(plugin).onTabComplete(sender, null, "", Arrays.copyOfRange(args, 1, args.length));
+            return new LuaExtensionCommand(plugin).onTabComplete(sender, null, "", Arrays.copyOfRange(args, 1, args.length));
         } else if (args.length >= 2 && args[0].equalsIgnoreCase("models")) {
 
             return new ModelsCommand(plugin).onTabComplete(sender, null, "", Arrays.copyOfRange(args, 1, args.length));
@@ -609,7 +657,7 @@ public class LengbanlistCommand extends Command implements CommandExecutor, TabC
                     }
                     break;
                 case "report":
-                    for (String s : new String[]{"accept", "close"}) {
+                    for (String s : new String[]{"accept", "close", "ack"}) {
                         if (s.startsWith(prefix)) completions.add(s);
                     }
                     break;
@@ -637,6 +685,9 @@ public class LengbanlistCommand extends Command implements CommandExecutor, TabC
                     for (BanEntry e : plugin.getBanManager().getBanList()) {
                         if (e.getTarget().toLowerCase(Locale.ROOT).startsWith(prefix)) completions.add(e.getTarget());
                     }
+                    for (BanIpEntry e : plugin.getBanManager().getBanIpList()) {
+                        if (e.getIp().toLowerCase(Locale.ROOT).startsWith(prefix)) completions.add(e.getIp());
+                    }
                     break;
                 case "model":
                     for (String name : ModelManager.getInstance().getModels().keySet()) {
@@ -647,7 +698,7 @@ public class LengbanlistCommand extends Command implements CommandExecutor, TabC
         } else if (args.length >= 2 && args[0].equalsIgnoreCase("report")) {
             if (args.length == 2) {
                 String prefix = args[1].toLowerCase(Locale.ROOT);
-                for (String s : new String[]{"accept", "close"}) {
+                for (String s : new String[]{"accept", "close", "ack"}) {
                     if (s.startsWith(prefix)) completions.add(s);
                 }
             } else if (args.length == 3 && (args[1].equalsIgnoreCase("accept") || args[1].equalsIgnoreCase("close"))) {
@@ -671,7 +722,7 @@ public class LengbanlistCommand extends Command implements CommandExecutor, TabC
 
     /** 内置子命令提示表：写死在 {@code /lban} 的 switch 里、不占独立命令名的那些。 */
     private static final List<String> BUILTIN_SUBCOMMANDS = List.of(
-            "list", "reload", "ext", "add", "remove", "help", "open",
+            "toggle", "a", "list", "reload", "ext", "add", "remove", "help", "open",
             "getip", "model", "models", "mute", "unmute", "list-mute", "warn", "unwarn",
             "report", "admin", "check", "info", "history", "audit", "webhook", "handle",
             "alts", "sync", "rollback", "freeze", "unfreeze");
@@ -695,9 +746,9 @@ public class LengbanlistCommand extends Command implements CommandExecutor, TabC
     private void showBanList(CommandSender sender) {
         List<BanEntry> bans = plugin.getBanManager().getBanList();
         List<BanIpEntry> ipBans = plugin.getBanManager().getBanIpList();
-        Utils.sendMessage(sender, "§7--§bLengbanlist 封禁名单 §7(玩家 " + bans.size() + " / IP " + ipBans.size() + ")§7--");
+        MessageUtils.sendMessage(sender, "§7--§bLengbanlist 封禁名单 §7(玩家 " + bans.size() + " / IP " + ipBans.size() + ")§7--");
         if (bans.isEmpty() && ipBans.isEmpty()) {
-            Utils.sendMessage(sender, "§7当前没有封禁记录。");
+            MessageUtils.sendMessage(sender, "§7当前没有封禁记录。");
             return;
         }
         int shown = 0;
@@ -708,18 +759,18 @@ public class LengbanlistCommand extends Command implements CommandExecutor, TabC
                 break;
             }
             Long start = banStarts.get(entry.getTarget().toLowerCase(java.util.Locale.ROOT));
-            Utils.sendMessage(sender, "§c被封禁者：§f" + entry.getTarget() + " §e处理人：§f" + entry.getStaff() + " §e封禁原因：§f" + entry.getReason() + " §f封禁时长：§e" + TimeUtils.formatIssuedDuration(start == null ? 0L : start, entry.getTime()) + " §f解封时间：§b" + TimeUtils.timestampToReadable(entry.getTime()));
+            MessageUtils.sendMessage(sender, "§c被封禁者：§f" + entry.getTarget() + " §e处理人：§f" + entry.getStaff() + " §e封禁原因：§f" + entry.getReason() + " §f封禁时长：§e" + TimeFormats.formatDurationBetween(start == null ? 0L : start, entry.getTime()) + " §f解封时间：§b" + TimeFormats.formatTimestamp(entry.getTime()));
         }
         for (BanIpEntry entry : ipBans) {
             if (shown++ >= LIST_DISPLAY_LIMIT) {
                 break;
             }
             Long start = ipBanStarts.get(entry.getIp().toLowerCase(java.util.Locale.ROOT));
-            Utils.sendMessage(sender, "§c被封禁IP：§f" + entry.getIp() + " §e处理人：§f" + entry.getStaff() + " §e封禁原因：§f" + entry.getReason() + " §f封禁时长：§e" + TimeUtils.formatIssuedDuration(start == null ? 0L : start, entry.getTime()) + " §f解封时间：§b" + TimeUtils.timestampToReadable(entry.getTime()));
+            MessageUtils.sendMessage(sender, "§c被封禁IP：§f" + entry.getIp() + " §e处理人：§f" + entry.getStaff() + " §e封禁原因：§f" + entry.getReason() + " §f封禁时长：§e" + TimeFormats.formatDurationBetween(start == null ? 0L : start, entry.getTime()) + " §f解封时间：§b" + TimeFormats.formatTimestamp(entry.getTime()));
         }
         int total = bans.size() + ipBans.size();
         if (total > LIST_DISPLAY_LIMIT) {
-            Utils.sendMessage(sender, "§7仅显示前 " + LIST_DISPLAY_LIMIT + " 条，共 " + total + " 条。完整列表：§f/lban open §7或 Web 面板。");
+            MessageUtils.sendMessage(sender, "§7仅显示前 " + LIST_DISPLAY_LIMIT + " 条，共 " + total + " 条。完整列表：§f/lban open §7或 Web 面板。");
         }
     }
 
@@ -730,28 +781,28 @@ public class LengbanlistCommand extends Command implements CommandExecutor, TabC
     private void showWebhookStatus(CommandSender sender) {
         WebhookNotifier notifier = plugin.getWebhookNotifier();
         if (notifier == null) {
-            Utils.sendMessage(sender, plugin.prefix() + "§cWebhook 模块尚未初始化。");
+            MessageUtils.sendMessage(sender, plugin.getMessagePrefix() + "§cWebhook 模块尚未初始化。");
             return;
         }
         WebhookNotifier.Status status = notifier.status();
-        Utils.sendMessage(sender, "§7--§bLengbanlist Webhook 状态§7--");
-        Utils.sendMessage(sender, plugin.prefix() + "§7配置：" + (status.isConfigured() ? "§a" : "§e") + status.configState());
-        Utils.sendMessage(sender, plugin.prefix() + "§7投递线程：§f" + (status.isRunning() ? "运行中" : "未启动（暂无可投递事件）"));
-        Utils.sendMessage(sender, plugin.prefix() + "§7队列深度：§f" + status.queueSize() + "§7/§f" + status.queueCapacity());
-        Utils.sendMessage(sender, plugin.prefix() + "§7上次成功：" + (status.lastSuccessAt() > 0L ? "§f" + TimeUtils.timestampToReadable(status.lastSuccessAt()) : "§7无记录"));
-        Utils.sendMessage(sender, plugin.prefix() + "§7上次失败：" + (status.lastError().isEmpty() ? "§7无记录"
-                : "§c" + status.lastError() + " §7(" + TimeUtils.timestampToReadable(status.lastErrorAt()) + ")"));
-        Utils.sendMessage(sender, plugin.prefix() + "§7统计：§a送达 " + status.delivered() + " §e重试 " + status.retried()
+        MessageUtils.sendMessage(sender, "§7--§bLengbanlist Webhook 状态§7--");
+        MessageUtils.sendMessage(sender, plugin.getMessagePrefix() + "§7配置：" + (status.isConfigured() ? "§a" : "§e") + status.configState());
+        MessageUtils.sendMessage(sender, plugin.getMessagePrefix() + "§7投递线程：§f" + (status.isRunning() ? "运行中" : "未启动（暂无可投递事件）"));
+        MessageUtils.sendMessage(sender, plugin.getMessagePrefix() + "§7队列深度：§f" + status.queueSize() + "§7/§f" + status.queueCapacity());
+        MessageUtils.sendMessage(sender, plugin.getMessagePrefix() + "§7上次成功：" + (status.lastSuccessAt() > 0L ? "§f" + TimeFormats.formatTimestamp(status.lastSuccessAt()) : "§7无记录"));
+        MessageUtils.sendMessage(sender, plugin.getMessagePrefix() + "§7上次失败：" + (status.lastError().isEmpty() ? "§7无记录"
+                : "§c" + status.lastError() + " §7(" + TimeFormats.formatTimestamp(status.lastErrorAt()) + ")"));
+        MessageUtils.sendMessage(sender, plugin.getMessagePrefix() + "§7统计：§a送达 " + status.delivered() + " §e重试 " + status.retried()
                 + " §c失败 " + status.failed() + " §c丢弃 " + status.dropped());
-        Utils.sendMessage(sender, plugin.prefix() + "§7发送测试消息：§f/lban webhook test");
+        MessageUtils.sendMessage(sender, plugin.getMessagePrefix() + "§7发送测试消息：§f/lban webhook test");
     }
 
     private void showMuteList(CommandSender sender) {
-        Utils.sendMessage(sender, "§7--§bLengbanlist 禁言名单§7--");
+        MessageUtils.sendMessage(sender, "§7--§bLengbanlist 禁言名单§7--");
         Map<String, Long> muteStarts = plugin.getDatabaseManager().getActiveStartTimes("mutes");
         for (MuteEntry entry : plugin.getMuteManager().getMuteList()) {
             Long start = muteStarts.get(entry.getTarget().toLowerCase(java.util.Locale.ROOT));
-            Utils.sendMessage(sender, "§c被禁言者：§f" + entry.getTarget() + " §e处理人：§f" + entry.getStaff() + " §e禁言原因：§f" + entry.getReason() + " §f禁言时长：§e" + TimeUtils.formatIssuedDuration(start == null ? 0L : start, entry.getTime()) + " §f解禁时间：§b" + TimeUtils.timestampToReadable(entry.getTime()));
+            MessageUtils.sendMessage(sender, "§c被禁言者：§f" + entry.getTarget() + " §e处理人：§f" + entry.getStaff() + " §e禁言原因：§f" + entry.getReason() + " §f禁言时长：§e" + TimeFormats.formatDurationBetween(start == null ? 0L : start, entry.getTime()) + " §f解禁时间：§b" + TimeFormats.formatTimestamp(entry.getTime()));
         }
     }
 }

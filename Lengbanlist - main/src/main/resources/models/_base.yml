@@ -16,6 +16,8 @@
 #   "lban freeze": "§e✦ §b/lban freeze ..."  → 整行替换（想改前面的符号/颜色时用）
 #   "#title" / "#version" 等 # 开头的键       → 整行替换帮助框的标题行与页脚行
 #
+# 【display-name】提示首行展示的名字，例如 "胡桃"。不写则按语言显示 胡桃 / Hutao。
+#
 # 【help-bullet】模型自己的命令行符号，默认 §2✦。设了它，命令行就都能用 "> 描述" 短写法：
 #   help-bullet: "§e✦"   →  帮助里所有命令行变成 "§e✦ §b/lban xxx ..."（描述仍按模型覆写）
 #
@@ -95,6 +97,8 @@ help:
   - "§2✦ §b/lban list §7- §3查看封禁名单"
   - "§2✦ §b/lban list-mute §7- §3查看禁言列表"
   - "§7  = §b/listmute"
+  - "§2✦ §b/lban a §7- §3广播封禁人数"
+  - "§2✦ §b/lban toggle §7- §3开关自动广播"
   - "§2✦ §b/lban open §7- §3打开可视化操作界面"
   - "§2✦ §b/lban reload §7- §3重新加载配置"
   - "§2✦ §b/lban info §7- §3查看插件信息"
@@ -106,16 +110,21 @@ help:
   - "§2♡ 当前版本: {version}"
 
 messages:
+  # 封禁提示（踢出屏幕）：玩家被踢出或进服被拦截时显示的整段文字。
+  # 占位符：{player} {model} {staff} {reason} {expires} {duration} {type} {appeal}
+  ban-screen:
+    - "§c{player} 已被 §e{model} §c封禁！"
+    - "§7封禁理由：§f{reason}"
+    - "§7封禁解除时间：§f{expires}"
+    - "§7此封禁由：§f{staff} §7裁定"
+    - ""
+    - "§e请好好反思自己的行为"
   get-kick-message: |-
-    §b╔══════════════════════════╗
-    §b║     §d服务器驱逐通知      §b║
-    §b╠══════════════════════════╣
-    §d☠️ 你被踢出服务器啦！
+    §c{player} 被 §e{model} §c踢出了服务器！
+    §7踢出理由：§f{reason}
+    §7执行者：§f{staff}
 
-    §7原因: §f{reason}
-
-    §d下次请遵守规则哦~
-    §b╚══════════════════════════╝
+    §e请好好反思自己的行为
   on-kick-success: |-
     §b✧ §a{player} §e已被踢出！
     §b原因: §f{reason}
@@ -133,6 +142,10 @@ messages:
   warn-offline: "§a离线玩家 {player} 已被警告，原因是：{reason}。上线后他会收到通知哦~"
   pending-warnings-notice: "§e你有 {count} 条待处理警告，记得遵守规则哦~"
   expiry-reminder: "§a{target} 的{type}将在 {remaining} 后到期！"
+  update-notice: |-
+    §a{model} §7提醒：新版本 §e{current} §7-> §a{latest}
+    §7{summary} §7| §a快去更新，别让我等太久哦~
+  update-link-text: "§b【点我去下载】"
   escalated-ban: "§a玩家 {player} 因第 {count} 次违规，处罚已自动升级为封禁 {duration}！"
   alts-result: "§a玩家 {player} 名下查到 {count} 个小号："
   no-alts: "§a玩家 {player} 没有查到任何小号，是干净的好玩家！"

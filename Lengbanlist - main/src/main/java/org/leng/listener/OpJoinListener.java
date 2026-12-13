@@ -6,8 +6,9 @@ import org.bukkit.event.Listener;
 import org.bukkit.event.player.PlayerJoinEvent;
 import org.leng.Lengbanlist;
 import org.leng.service.ReportManager;
-import org.leng.integration.GitHubUpdateChecker;
-import org.leng.util.SchedulerUtils;
+import org.leng.integration.GitHubReleaseClient;
+import org.leng.service.UpdateScreenMessage;
+import org.leng.util.ServerScheduler;
 import net.md_5.bungee.api.chat.BaseComponent;
 import net.md_5.bungee.api.chat.ClickEvent;
 import net.md_5.bungee.api.chat.TextComponent;
@@ -28,51 +29,48 @@ public class OpJoinListener implements Listener {
         Player player = event.getPlayer();
         if (!player.isOp()) return;
 
-        if (plugin.isUpdateCheckEnabled() || plugin.isFeatureEnabled("auto-update")) {
-            SchedulerUtils.runAsync(plugin, () -> checkUpdateAndNotify(player));
+        if (plugin.isUpdateCheckEnabled() || plugin.isFeatureSwitchOn("auto-update")) {
+            ServerScheduler.runAsync(plugin, () -> checkUpdateAndNotify(player));
         }
 
-        if (plugin.isFeatureEnabled("admin")) {
+        if (plugin.isFeatureSwitchOn("admin")) {
             ReportManager reportManager = plugin.getReportManager();
             int pendingReports = reportManager.getPendingReportCount();
 
             String greeting = getGreetingMessage();
             BaseComponent[] adminMessage = TextComponent.fromLegacyText(
-                    plugin.prefix() + "§e尊敬的Admin：§f" + player.getName() + "\n" +
-                    plugin.prefix() + "§e" + greeting + "，来杯咖啡，开始今天的工作吧\n" +
-                    plugin.prefix() + "§e您有§c" + pendingReports + "§e个举报没处理");
+                    plugin.getMessagePrefix() + "§e尊敬的Admin：§f" + player.getName() + "\n" +
+                    plugin.getMessagePrefix() + "§e" + greeting + "，来杯咖啡，开始今天的工作吧\n" +
+                    plugin.getMessagePrefix() + "§e您有§c" + pendingReports + "§e个举报没处理");
 
             TextComponent clickableAdminLink = new TextComponent("§a【点击前往】");
             clickableAdminLink.setClickEvent(new ClickEvent(ClickEvent.Action.RUN_COMMAND, "/lban admin"));
             clickableAdminLink.setHoverEvent(new HoverEvent(HoverEvent.Action.SHOW_TEXT, new ComponentBuilder("§a点击前往举报管理界面").create()));
 
             player.spigot().sendMessage(adminMessage);
-            player.spigot().sendMessage(new TextComponent(plugin.prefix() + " "), clickableAdminLink);
+            player.spigot().sendMessage(new TextComponent(plugin.getMessagePrefix() + " "), clickableAdminLink);
         }
     }
 
     private void checkUpdateAndNotify(Player player) {
         try {
             String pluginVersion = plugin.getDescription().getVersion();
-            String updateUrl = GitHubUpdateChecker.RELEASES_URL;
-            String latestVersion = GitHubUpdateChecker.getLatestReleaseVersion();
+            GitHubReleaseClient.ReleaseSummary summary =
+                    GitHubReleaseClient.getLatestReleaseSummary(pluginVersion);
 
-            if (GitHubUpdateChecker.isUpdateAvailable(pluginVersion)) {
-                String prefix = plugin.prefix();
-                BaseComponent[] message = TextComponent.fromLegacyText(prefix + " §a喵喵发现有新版本可用，当前版本：§e" + pluginVersion + "§a，最新版本：§e" + latestVersion + "§a 请前往: §b" + updateUrl);
-                TextComponent clickableLink = new TextComponent("§f【§b点击前往喵~§f】");
-                clickableLink.setClickEvent(new ClickEvent(ClickEvent.Action.OPEN_URL, updateUrl));
-                clickableLink.setHoverEvent(new HoverEvent(HoverEvent.Action.SHOW_TEXT, new ComponentBuilder("§a点击打开更新页面喵~").create()));
-
-                SchedulerUtils.runTask(plugin, player, () -> {
-                    player.spigot().sendMessage(message);
-                    player.spigot().sendMessage(clickableLink);
+            if (GitHubReleaseClient.compareVersions(pluginVersion, summary.version()) < 0) {
+                ServerScheduler.runTask(plugin, player, () -> {
+                    if (player.isOnline() && plugin.isUpdateNoticeEnabled()) {
+                        UpdateScreenMessage.send(player, plugin, summary);
+                    }
                 });
             } else {
-                SchedulerUtils.runTask(plugin, player, () -> player.sendMessage(plugin.prefix() + " §a喵喵发现现在是最新版本！"));
+                ServerScheduler.runTask(plugin, player, () -> player.sendMessage(
+                        plugin.getMessagePrefix() + " §a喵喵发现现在是最新版本！"));
             }
         } catch (Exception e) {
-            SchedulerUtils.runTask(plugin, player, () -> player.sendMessage(plugin.prefix() + "§c无法获取最新版本信息，请检查网络连接！"));
+            ServerScheduler.runTask(plugin, player, () -> player.sendMessage(
+                    plugin.getMessagePrefix() + "§c无法获取最新版本信息，请检查网络连接！"));
         }
     }
 

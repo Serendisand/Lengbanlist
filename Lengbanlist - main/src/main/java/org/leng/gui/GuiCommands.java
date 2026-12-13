@@ -7,18 +7,21 @@ import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.Listener;
 import org.bukkit.event.inventory.InventoryClickEvent;
+import org.bukkit.event.inventory.InventoryDragEvent;
 import org.bukkit.inventory.Inventory;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.meta.ItemMeta;
 import org.leng.Lengbanlist;
-import org.leng.gui.GuiSessionManager;
+import org.leng.gui.GuiSessionStore;
 import org.leng.integration.ModelManager;
 import org.leng.object.BanEntry;
 import org.leng.object.BanIpEntry;
 import org.leng.object.FreezeEntry;
 import org.leng.object.MuteEntry;
-import org.leng.util.TimeUtils;
-import org.leng.util.Utils;
+import org.leng.util.CommandTextUtils;
+import org.leng.util.MessageUtils;
+import org.leng.util.PermissionUtils;
+import org.leng.util.TimeFormats;
 import java.util.ArrayList;
 import java.util.List;
 import org.bukkit.command.Command;
@@ -59,7 +62,7 @@ public final class GuiCommands {
         public void openChestUI(Player player) {
             Inventory chest = Bukkit.createInventory(null, 54, TITLE);
             player.openInventory(chest);
-            GuiSessionManager gui = plugin.getGuiSessionManager();
+            GuiSessionStore gui = plugin.getGuiSessionStore();
             gui.setView(player.getUniqueId(), "menu");
             gui.setPage(player.getUniqueId(), "menu", 0);
             renderGuiMenu(player, chest);
@@ -126,14 +129,14 @@ public final class GuiCommands {
         }
 
         private void put(Inventory chest, Player player, int slot, String permission, String feature, ItemStack item) {
-            if (!Utils.canUse(plugin, player, permission, feature)) {
+            if (!PermissionUtils.hasPermissionAndFeature(plugin, player, permission, feature)) {
                 return;
             }
             chest.setItem(slot, item);
         }
 
         private void renderGuiList(Player player, Inventory inventory, String view) {
-            GuiSessionManager gui = plugin.getGuiSessionManager();
+            GuiSessionStore gui = plugin.getGuiSessionStore();
             int page = gui.getPage(player.getUniqueId(), view);
 
             ItemStack glass = createGuiItem(Material.GRAY_STAINED_GLASS_PANE, "§7 ");
@@ -162,8 +165,8 @@ public final class GuiCommands {
                                 "§c" + ban.getTarget(),
                                 "§7处理人：" + ban.getStaff(),
                                 "§7原因：" + ban.getReason(),
-                                "§7封禁时长：§e" + TimeUtils.formatIssuedDuration(banStart == null ? 0L : banStart, ban.getTime()),
-                                "§7解封时间：" + TimeUtils.timestampToReadable(ban.getTime())));
+                                "§7封禁时长：§e" + TimeFormats.formatDurationBetween(banStart == null ? 0L : banStart, ban.getTime()),
+                                "§7解封时间：" + TimeFormats.formatTimestamp(ban.getTime())));
                     } else if (entry instanceof BanIpEntry) {
                         BanIpEntry banIp = (BanIpEntry) entry;
                         Long ipStart = ipBanStarts.get(banIp.getIp().toLowerCase(java.util.Locale.ROOT));
@@ -171,8 +174,8 @@ public final class GuiCommands {
                                 "§c" + banIp.getIp(),
                                 "§7处理人：" + banIp.getStaff(),
                                 "§7原因：" + banIp.getReason(),
-                                "§7封禁时长：§e" + TimeUtils.formatIssuedDuration(ipStart == null ? 0L : ipStart, banIp.getTime()),
-                                "§7解封时间：" + TimeUtils.timestampToReadable(banIp.getTime())));
+                                "§7封禁时长：§e" + TimeFormats.formatDurationBetween(ipStart == null ? 0L : ipStart, banIp.getTime()),
+                                "§7解封时间：" + TimeFormats.formatTimestamp(banIp.getTime())));
                     }
                 }
             } else if ("mutes".equals(view)) {
@@ -189,8 +192,8 @@ public final class GuiCommands {
                             "§c" + mute.getTarget(),
                             "§7处理人：" + mute.getStaff(),
                             "§7原因：" + mute.getReason(),
-                            "§7禁言时长：§e" + TimeUtils.formatIssuedDuration(muteStart == null ? 0L : muteStart, mute.getTime()),
-                            "§7解禁时间：" + TimeUtils.timestampToReadable(mute.getTime())));
+                            "§7禁言时长：§e" + TimeFormats.formatDurationBetween(muteStart == null ? 0L : muteStart, mute.getTime()),
+                            "§7解禁时间：" + TimeFormats.formatTimestamp(mute.getTime())));
                 }
             } else if ("freezes".equals(view)) {
                 List<FreezeEntry> list = new ArrayList<>(plugin.getFreezeManager().all());
@@ -204,7 +207,7 @@ public final class GuiCommands {
                             "§c" + freeze.player(),
                             "§7处理人：" + freeze.staff(),
                             "§7理由：" + freeze.reason(),
-                            "§7冻结时间：" + TimeUtils.timestampToReadable(freeze.time())));
+                            "§7冻结时间：" + TimeFormats.formatTimestamp(freeze.time())));
                 }
             }
 
@@ -250,20 +253,19 @@ public final class GuiCommands {
                 return;
             }
             event.setCancelled(true);
-
             if (!(event.getWhoClicked() instanceof Player)) {
                 return;
             }
             Player player = (Player) event.getWhoClicked();
 
-            GuiSessionManager gui = plugin.getGuiSessionManager();
+            GuiSessionStore gui = plugin.getGuiSessionStore();
             String view = gui.getView(player.getUniqueId());
             if (view != null && view.startsWith("alts:")) {
                 return;
             }
 
-            if (!plugin.isFeatureEnabled("chest-ui")) {
-                plugin.sendFeatureDisabled(player);
+            if (!plugin.isFeatureSwitchOn("chest-ui")) {
+                plugin.sendFeatureDisabledMessage(player);
                 player.closeInventory();
                 return;
             }
@@ -284,8 +286,8 @@ public final class GuiCommands {
 
             switch (command) {
                 case "VIEW_BANS":
-                    if (!Utils.canUse(plugin, player, "lengbanlist.list", "ban")) {
-                        Utils.sendMessage(player, plugin.prefix() + "§c不是你的工作喵！");
+                    if (!PermissionUtils.hasPermissionAndFeature(plugin, player, "lengbanlist.list", "ban")) {
+                        MessageUtils.sendMessage(player, plugin.getMessagePrefix() + "§c不是你的工作喵！");
                         return;
                     }
                     gui.setView(player.getUniqueId(), "bans");
@@ -293,8 +295,8 @@ public final class GuiCommands {
                     renderGuiList(player, event.getView().getTopInventory(), "bans");
                     return;
                 case "VIEW_MUTES":
-                    if (!Utils.canUse(plugin, player, "lengbanlist.listmute", "mute")) {
-                        Utils.sendMessage(player, plugin.prefix() + "§c不是你的工作喵！");
+                    if (!PermissionUtils.hasPermissionAndFeature(plugin, player, "lengbanlist.listmute", "mute")) {
+                        MessageUtils.sendMessage(player, plugin.getMessagePrefix() + "§c不是你的工作喵！");
                         return;
                     }
                     gui.setView(player.getUniqueId(), "mutes");
@@ -302,8 +304,8 @@ public final class GuiCommands {
                     renderGuiList(player, event.getView().getTopInventory(), "mutes");
                     return;
                 case "VIEW_FREEZES":
-                    if (!Utils.canUse(plugin, player, "lengbanlist.freeze", "freeze")) {
-                        Utils.sendMessage(player, plugin.prefix() + "§c不是你的工作喵！");
+                    if (!PermissionUtils.hasPermissionAndFeature(plugin, player, "lengbanlist.freeze", "freeze")) {
+                        MessageUtils.sendMessage(player, plugin.getMessagePrefix() + "§c不是你的工作喵！");
                         return;
                     }
                     gui.setView(player.getUniqueId(), "freezes");
@@ -311,8 +313,8 @@ public final class GuiCommands {
                     renderGuiList(player, event.getView().getTopInventory(), "freezes");
                     return;
                 case "VIEW_REPORTS":
-                    if (!Utils.canUse(plugin, player, "lengbanlist.admin", "admin")) {
-                        Utils.sendMessage(player, plugin.prefix() + "§c不是你的工作喵！");
+                    if (!PermissionUtils.hasPermissionAndFeature(plugin, player, "lengbanlist.admin", "admin")) {
+                        MessageUtils.sendMessage(player, plugin.getMessagePrefix() + "§c不是你的工作喵！");
                         return;
                     }
                     player.closeInventory();
@@ -353,13 +355,21 @@ public final class GuiCommands {
             }
         }
 
+        /** 点击被取消还不够：拖拽事件是另一条路径，不拦就能把物品塞进按钮槽位。 */
+        @EventHandler
+        public void onInventoryDrag(InventoryDragEvent event) {
+            if (event.getView().getTitle().equals(TITLE)) {
+                event.setCancelled(true);
+            }
+        }
+
         private void handleMenuAction(Player player, String command) {
             if (!command.startsWith(PREFIX_COMMAND)) {
                 if (ACTION_SPONSOR.equals(command)) {
                     player.closeInventory();
                     player.spigot().sendMessage(
-                            new net.md_5.bungee.api.chat.TextComponent(plugin.prefix() + "§6赞助作者："),
-                            Utils.clickableUrl("§e【点击打开爱发电】", "https://afdian.com/a/lengmc")
+                            new net.md_5.bungee.api.chat.TextComponent(plugin.getMessagePrefix() + "§6赞助作者："),
+                            CommandTextUtils.createUrlButton("§e【点击打开爱发电】", "https://afdian.com/a/lengmc")
                     );
                 }
                 return;
@@ -393,8 +403,8 @@ public final class GuiCommands {
                     startWizard(player, "unfreeze");
                     break;
                 case "/lban model":
-                    if (!Utils.canUse(plugin, player, "lengbanlist.model", "model")) {
-                        Utils.sendMessage(player, plugin.prefix() + "§c不是你的工作喵！");
+                    if (!PermissionUtils.hasPermissionAndFeature(plugin, player, "lengbanlist.model", "model")) {
+                        MessageUtils.sendMessage(player, plugin.getMessagePrefix() + "§c不是你的工作喵！");
                         return;
                     }
                     ModelManager.getInstance().openModelSelectionUI(player);
@@ -410,7 +420,7 @@ public final class GuiCommands {
         }
 
         private void startWizard(Player player, String action) {
-            plugin.getWizardManager().start(player, action);
+            plugin.getChatWizardManager().startWizard(player, action);
         }
     }
 
@@ -432,21 +442,21 @@ public final class GuiCommands {
 
         @Override
         public boolean onCommand(CommandSender sender, Command command, String label, String[] args) {
-            if (!plugin.isFeatureEnabled("alts")) {
-                plugin.sendFeatureDisabled(sender);
+            if (!plugin.isFeatureSwitchOn("alts")) {
+                plugin.sendFeatureDisabledMessage(sender);
                 return true;
             }
             if (!sender.hasPermission("lengbanlist.alts")) {
-                Utils.sendMessage(sender, plugin.prefix() + "§c你没有权限使用此命令。");
+                MessageUtils.sendMessage(sender, plugin.getMessagePrefix() + "§c你没有权限使用此命令。");
                 return true;
             }
             if (args.length < 1 || args[0].isEmpty()) {
-                Utils.sendMessage(sender, plugin.prefix() + "§c§l命令格式不对喵，正确格式：/alts <玩家名>");
+                MessageUtils.sendMessage(sender, plugin.getMessagePrefix() + "§c§l命令格式不对喵，正确格式：/alts <玩家名>");
                 return true;
             }
             String target = args[0];
-            if (org.leng.util.IpMatcher.looksLikeIp(target)) {
-                Utils.sendMessage(sender, plugin.prefix() + "§c§l参数应为玩家名，不能是 IP：/alts <玩家名>");
+            if (org.leng.util.IpPatternMatcher.looksLikeIp(target)) {
+                MessageUtils.sendMessage(sender, plugin.getMessagePrefix() + "§c§l参数应为玩家名，不能是 IP：/alts <玩家名>");
                 return true;
             }
             execute(sender, target);
@@ -458,19 +468,19 @@ public final class GuiCommands {
             if (!(sender instanceof Player)) {
                 Model model = plugin.getModelManager().getCurrentModel();
                 if (list.isEmpty()) {
-                    Utils.sendMessage(sender, model.getNoAlts(target));
+                    MessageUtils.sendMessage(sender, model.getNoAlts(target));
                 } else {
-                    Utils.sendMessage(sender, model.getAltsResult(target, list.size()));
+                    MessageUtils.sendMessage(sender, model.getAltsResult(target, list.size()));
                     for (AltAccount alt : list) {
                         String status = alt.banned ? " §c[封禁中]" : (alt.currentIp ? " §a[当前同IP]" : " §7[历史IP]");
-                        Utils.sendMessage(sender, " §f" + alt.name + status);
+                        MessageUtils.sendMessage(sender, " §f" + alt.name + status);
                     }
                 }
                 return;
             }
 
             Player player = (Player) sender;
-            GuiSessionManager gui = plugin.getGuiSessionManager();
+            GuiSessionStore gui = plugin.getGuiSessionStore();
             String view = "alts:" + target;
             Inventory inventory = Bukkit.createInventory(null, 54, "§bLengbanlist");
             renderPage(inventory, cappedList(list), view, 0);
@@ -485,7 +495,7 @@ public final class GuiCommands {
                 return;
             }
             Player player = (Player) event.getWhoClicked();
-            GuiSessionManager gui = plugin.getGuiSessionManager();
+            GuiSessionStore gui = plugin.getGuiSessionStore();
             String view = gui.getView(player.getUniqueId());
             if (view == null || !view.startsWith("alts:")) {
                 return;
@@ -495,7 +505,7 @@ public final class GuiCommands {
         }
 
         public void handleClick(Player player, int slot, Inventory inventory, String view) {
-            GuiSessionManager gui = plugin.getGuiSessionManager();
+            GuiSessionStore gui = plugin.getGuiSessionStore();
             if (slot == 45) {
                 int page = gui.getPage(player.getUniqueId(), view);
                 if (page > 0) {

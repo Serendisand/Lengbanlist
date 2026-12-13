@@ -2,6 +2,7 @@
 # English 角色风格模型
 # ============================================================
 name: "English"
+display-name: "Hutao"
 
 enabled-on: "enabled"
 enabled-off: "disabled"
@@ -54,6 +55,8 @@ help:
   - "§2✦ §b/lban list §7- §3View ban list"
   - "§2✦ §b/lban list-mute §7- §3View mute list"
   - "§7  = §b/listmute"
+  - "§2✦ §b/lban a §7- §3Broadcast ban count"
+  - "§2✦ §b/lban toggle §7- §3Toggle auto broadcast"
   - "§2✦ §b/lban open §7- §3Open visual operation UI"
   - "§2✦ §b/lban reload §7- §3Reload configuration"
   - "§2✦ §b/lban info §7- §3View plugin info"
@@ -65,16 +68,19 @@ help:
   - "§2♡ Current Version: {version} §7| §bModel: English"
 
 messages:
+  ban-screen:
+    - "§c{player} has been banned by §e{model}§c!"
+    - "§7Reason: §f{reason}"
+    - "§7Unban time: §f{expires}"
+    - "§7Decided by: §f{staff}"
+    - ""
+    - "§ePlease reflect on your behavior"
   get-kick-message: |-
-    §b╔══════════════════════════╗
-    §b║   §dEnglish Model Kick Notice  §b║
-    §b╠══════════════════════════╣
-    §d☠️ You have been kicked from the server!
-    
+    §c{player} was kicked by §e{model}§c!
     §7Reason: §f{reason}
-    
-    §dPlease follow the rules next time~
-    §b╚══════════════════════════╝
+    §7By: §f{staff}
+
+    §ePlease reflect on your behavior
   on-kick-success: |-
     §b✧ English Model: §a{player} §ehas been kicked!
     §bReason: §f{reason}
@@ -93,6 +99,10 @@ messages:
   warn-offline: "§bEnglish Model: §aOffline player {player} has been warned, reason: {reason}. They will be notified when they come online~"
   pending-warnings-notice: "§bEnglish Model: §eYou have {count} pending warning(s). Please follow the rules~"
   expiry-reminder: "§bEnglish Model: §a{target}'s {type} will expire in {remaining}!"
+  update-notice: |-
+    §a{model} §7peeks out: new version §e{current} §7-> §a{latest} §7is here~
+    §7{summary} §7| §aGo update, don't keep me waiting~
+  update-link-text: "§b[Click to download]"
   escalated-ban: "§bEnglish Model: §aPlayer {player} has been automatically banned {duration} after {count} offense(s)!"
   alts-result: "§bEnglish Model: §aFound {count} alt account(s) for player {player}:"
   no-alts: "§bEnglish Model: §aNo alt accounts found for player {player}. Clean record!"

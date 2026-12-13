@@ -5,9 +5,10 @@ import org.bukkit.command.CommandExecutor;
 import org.bukkit.command.CommandSender;
 import org.leng.Lengbanlist;
 import org.leng.service.RollbackManager;
-import org.leng.util.SchedulerUtils;
-import org.leng.util.TimeUtils;
-import org.leng.util.Utils;
+import org.leng.util.CommandTextUtils;
+import org.leng.util.MessageUtils;
+import org.leng.util.ServerScheduler;
+import org.leng.util.TimeFormats;
 
 import java.time.DateTimeException;
 import java.time.LocalDate;
@@ -42,12 +43,12 @@ public final class StaffCommands {
 
         @Override
         public boolean onCommand(CommandSender sender, Command command, String label, String[] args) {
-            if (!plugin.isFeatureEnabled("rollback")) {
-                plugin.sendFeatureDisabled(sender);
+            if (!plugin.isFeatureSwitchOn("rollback")) {
+                plugin.sendFeatureDisabledMessage(sender);
                 return true;
             }
             if (!sender.hasPermission("lengbanlist.rollback")) {
-                Utils.sendMessage(sender, plugin.prefix() + "§c你没有权限使用此命令。");
+                MessageUtils.sendMessage(sender, plugin.getMessagePrefix() + "§c你没有权限使用此命令。");
                 return true;
             }
             prunePending();
@@ -71,16 +72,16 @@ public final class StaffCommands {
             Long from = parseTime(args[argOffset + 1], true);
             Long to = parseTime(args[argOffset + 2], false);
             if (from == null || to == null) {
-                Utils.sendMessage(sender, plugin.prefix() + "§c时间格式无效喵，请使用：YYYY-MM-DD 或 YYYY-MM-DD HH:mm:ss");
+                MessageUtils.sendMessage(sender, plugin.getMessagePrefix() + "§c时间格式无效喵，请使用：YYYY-MM-DD 或 YYYY-MM-DD HH:mm:ss");
                 return true;
             }
             if (from > to) {
-                Utils.sendMessage(sender, plugin.prefix() + "§c开始时间不能晚于结束时间。");
+                MessageUtils.sendMessage(sender, plugin.getMessagePrefix() + "§c开始时间不能晚于结束时间。");
                 return true;
             }
 
             String type = args.length - argOffset >= 4 ? args[argOffset + 3] : null;
-            String senderKey = Utils.getSenderName(sender);
+            String senderKey = CommandTextUtils.getSenderName(sender);
             String tokenKey = actor + "|" + from + "|" + to + "|" + (type == null ? "" : type);
 
             final int oFrom = argOffset + 1;
@@ -90,17 +91,17 @@ public final class StaffCommands {
 
             if (!confirm) {
 
-                SchedulerUtils.runAsync(plugin, () -> {
+                ServerScheduler.runAsync(plugin, () -> {
                     int previewCount = new RollbackManager(plugin).previewCount(actor, from, to, capturedType);
-                    SchedulerUtils.runTask(plugin, sender, () -> {
+                    ServerScheduler.runTask(plugin, sender, () -> {
                         if (previewCount == 0) {
-                            Utils.sendMessage(sender, plugin.getModelManager().getCurrentModel().getRollbackNoRecords(actor));
+                            MessageUtils.sendMessage(sender, plugin.getModelManager().getCurrentModel().getRollbackNoRecords(actor));
                             return;
                         }
-                        Utils.sendMessage(sender, plugin.getModelManager().getCurrentModel().getRollbackPreview(
+                        MessageUtils.sendMessage(sender, plugin.getModelManager().getCurrentModel().getRollbackPreview(
                                 previewCount, actor,
-                                TimeUtils.timestampToReadable(from) + " ~ " + TimeUtils.timestampToReadable(to)));
-                        Utils.sendMessage(sender, plugin.prefix() + "§e回滚将影响 " + previewCount + " 条记录，请在 30 秒内执行 §f/lban rollback -y " +
+                                TimeFormats.formatTimestamp(from) + " ~ " + TimeFormats.formatTimestamp(to)));
+                        MessageUtils.sendMessage(sender, plugin.getMessagePrefix() + "§e回滚将影响 " + previewCount + " 条记录，请在 30 秒内执行 §f/lban rollback -y " +
                                 actor + " " + capturedArgs[oFrom] + " " + capturedArgs[oTo] +
                                 (capturedType == null ? "" : " " + capturedType) + " §e确认。");
                         PENDING.put(senderKey + "|" + tokenKey, new PendingRollback(System.currentTimeMillis()));
@@ -111,27 +112,27 @@ public final class StaffCommands {
 
             PendingRollback pending = PENDING.remove(senderKey + "|" + tokenKey);
             if (pending == null || System.currentTimeMillis() - pending.at > CONFIRM_WINDOW_MS) {
-                Utils.sendMessage(sender, plugin.prefix() + "§c缺少预览或已过期,请先执行 §f/lban rollback " +
+                MessageUtils.sendMessage(sender, plugin.getMessagePrefix() + "§c缺少预览或已过期,请先执行 §f/lban rollback " +
                         actor + " " + capturedArgs[oFrom] + " " + capturedArgs[oTo] +
                         (capturedType == null ? "" : " " + capturedType) + " §c查看待回滚数量,30 秒内再带 -y 确认。");
                 return true;
             }
 
-            Utils.sendMessage(sender, plugin.prefix() + "§e正在回滚 " + actor + " 在 " +
-                    TimeUtils.timestampToReadable(from) + " ~ " + TimeUtils.timestampToReadable(to) +
+            MessageUtils.sendMessage(sender, plugin.getMessagePrefix() + "§e正在回滚 " + actor + " 在 " +
+                    TimeFormats.formatTimestamp(from) + " ~ " + TimeFormats.formatTimestamp(to) +
                     " 的操作" + (type == null ? "（全部类型）" : "（类型: " + type + "）") + "...");
 
-            final String rollbackActor = Utils.getSenderName(sender);
-            SchedulerUtils.runAsync(plugin, () -> {
+            final String rollbackActor = CommandTextUtils.getSenderName(sender);
+            ServerScheduler.runAsync(plugin, () -> {
                 RollbackManager.RollbackResult result = new RollbackManager(plugin).rollback(actor, from, to, type, rollbackActor);
-                SchedulerUtils.runTask(plugin, sender, () -> {
-                    Utils.sendMessage(sender, plugin.getModelManager().getCurrentModel().getRollbackResult(
+                ServerScheduler.runTask(plugin, sender, () -> {
+                    MessageUtils.sendMessage(sender, plugin.getModelManager().getCurrentModel().getRollbackResult(
                             result.matched, result.executed, result.skipped));
                     for (String detail : result.details) {
-                        Utils.sendMessage(sender, " §7" + detail);
+                        MessageUtils.sendMessage(sender, " §7" + detail);
                     }
                     if (result.details.isEmpty()) {
-                        Utils.sendMessage(sender, plugin.prefix() + "§7没有找到可回滚的操作记录。");
+                        MessageUtils.sendMessage(sender, plugin.getMessagePrefix() + "§7没有找到可回滚的操作记录。");
                     }
                 });
             });
@@ -179,13 +180,13 @@ public final class StaffCommands {
         }
 
         private void sendUsage(CommandSender sender, String label) {
-            Utils.sendMessage(sender, plugin.prefix() + "§c用法错误喵: /lban rollback [-y] <操作人> <开始时间> <结束时间> [操作类型]");
-            Utils.sendMessage(sender, plugin.prefix() + "§7默认先预览待回滚条数，30 秒内带 -y 才执行实际回滚");
-            Utils.sendMessage(sender, plugin.prefix() + "§7操作人：执行操作的管理员（必填）");
-            Utils.sendMessage(sender, plugin.prefix() + "§7时间格式：YYYY-MM-DD 或 YYYY-MM-DD HH:mm:ss（开始默认 00:00:00，结束默认 23:59:59）");
-            Utils.sendMessage(sender, plugin.prefix() + "§7操作类型（留空为全部）：ban / ban-ip / unban / unban-ip / mute / unmute / warn / unwarn / kick");
-            Utils.sendMessage(sender, plugin.prefix() + "§7示例：/lban rollback Steve 2026-08-01 2026-08-14 ban");
-            Utils.sendMessage(sender, plugin.prefix() + "§7示例：/lban rollback -y Steve 2026-08-01 2026-08-14 （确认执行）");
+            MessageUtils.sendMessage(sender, plugin.getMessagePrefix() + "§c用法错误喵: /lban rollback [-y] <操作人> <开始时间> <结束时间> [操作类型]");
+            MessageUtils.sendMessage(sender, plugin.getMessagePrefix() + "§7默认先预览待回滚条数，30 秒内带 -y 才执行实际回滚");
+            MessageUtils.sendMessage(sender, plugin.getMessagePrefix() + "§7操作人：执行操作的管理员（必填）");
+            MessageUtils.sendMessage(sender, plugin.getMessagePrefix() + "§7时间格式：YYYY-MM-DD 或 YYYY-MM-DD HH:mm:ss（开始默认 00:00:00，结束默认 23:59:59）");
+            MessageUtils.sendMessage(sender, plugin.getMessagePrefix() + "§7操作类型（留空为全部）：ban / ban-ip / unban / unban-ip / mute / unmute / warn / unwarn / kick");
+            MessageUtils.sendMessage(sender, plugin.getMessagePrefix() + "§7示例：/lban rollback Steve 2026-08-01 2026-08-14 ban");
+            MessageUtils.sendMessage(sender, plugin.getMessagePrefix() + "§7示例：/lban rollback -y Steve 2026-08-01 2026-08-14 （确认执行）");
         }
     }
 }

@@ -7,16 +7,17 @@ import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
 import org.leng.Lengbanlist;
 import org.leng.object.MuteEntry;
-import org.leng.util.TimeUtils;
+import org.leng.util.TimeFormats;
 
 import java.io.IOException;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 
 public class MuteController extends WebController {
 
-    public MuteController(Lengbanlist plugin, AuthManager authManager) {
+    public MuteController(Lengbanlist plugin, WebAuthManager authManager) {
         super(plugin, authManager);
     }
 
@@ -41,18 +42,22 @@ public class MuteController extends WebController {
         try {
             JsonObject json = JsonParser.parseString(WebResponse.readBody(exchange)).getAsJsonObject();
             String target = json.get("target").getAsString();
+            if (target == null || target.isBlank()) {
+                WebResponse.sendError(exchange, 400, "target 不能为空");
+                return;
+            }
             String duration = json.has("duration") ? json.get("duration").getAsString() : "7d";
             String reason = json.has("reason") ? json.get("reason").getAsString() : "管理员操作";
             String staff = authManager.resolveActor(extractToken(exchange));
             final String finalStaff = staff;
 
-            long durationMs = TimeUtils.parseTime(duration);
-            if (durationMs <= 0) durationMs = TimeUtils.daysToMillis(7);
-            long endTime = TimeUtils.calculateEndTime(durationMs);
+            long durationMs = TimeFormats.parseTime(duration);
+            if (durationMs <= 0) durationMs = TimeFormats.daysToMillis(7);
+            long endTime = TimeFormats.calculateEndTime(durationMs);
 
             AtomicReference<String> outcome = new AtomicReference<>("ok");
             boolean completed = runSync(exchange, () -> {
-                if (!plugin.getPunishmentGate().canPunish(plugin.getPunishmentGate().webOperatorWeight(), target)) {
+                if (!plugin.getPunishmentGate().canPunish(plugin.getPunishmentGate().getWebOperatorPriority(), target)) {
                     outcome.set("403");
                     return;
                 }
@@ -73,7 +78,7 @@ public class MuteController extends WebController {
 
             JsonObject result = new JsonObject();
             result.addProperty("success", true);
-            result.addProperty("message", target + " 已被禁言,时长: " + TimeUtils.formatDuration(durationMs));
+            result.addProperty("message", target + " 已被禁言,时长: " + TimeFormats.formatDuration(durationMs));
             WebResponse.sendJson(exchange, 200, result.toString());
         } catch (IOException e) {
             WebResponse.sendError(exchange, 413, e.getMessage());
@@ -96,19 +101,28 @@ public class MuteController extends WebController {
         try {
             JsonObject json = JsonParser.parseString(WebResponse.readBody(exchange)).getAsJsonObject();
             String target = json.get("target").getAsString();
+            if (target == null || target.isBlank()) {
+                WebResponse.sendError(exchange, 400, "target 不能为空");
+                return;
+            }
             final String finalActor = authManager.resolveActor(extractToken(exchange));
 
             AtomicReference<Boolean> permissionDenied = new AtomicReference<>(false);
+            AtomicBoolean removed = new AtomicBoolean(false);
             boolean completed = runSync(exchange, () -> {
-                if (!plugin.getPunishmentGate().canPunishTarget(plugin.getPunishmentGate().webOperatorWeight(), target)) {
+                if (!plugin.getPunishmentGate().canPunishIpTarget(plugin.getPunishmentGate().getWebOperatorPriority(), target)) {
                     permissionDenied.set(true);
                     return;
                 }
-                plugin.getMuteManager().unmutePlayer(target, finalActor);
+                removed.set(plugin.getMuteManager().unmutePlayer(target, finalActor));
             });
             if (!completed) return;
             if (permissionDenied.get()) {
                 WebResponse.sendError(exchange, 403, "目标权重高于操作者,无法执行");
+                return;
+            }
+            if (!removed.get() && plugin.getMuteManager().isPlayerMuted(target)) {
+                WebResponse.sendError(exchange, 500, "解除禁言失败，请查看控制台日志");
                 return;
             }
 
@@ -142,8 +156,8 @@ public class MuteController extends WebController {
                 o.addProperty("reason", m.reason());
                 o.addProperty("active", m.time() > System.currentTimeMillis());
                 Long start = m.target() == null ? null : startTimes.get(m.target().toLowerCase(java.util.Locale.ROOT));
-                o.addProperty("duration", TimeUtils.formatIssuedDuration(start == null ? 0L : start, m.time()));
-                o.addProperty("remaining", TimeUtils.formatRemaining(m.time()));
+                o.addProperty("duration", TimeFormats.formatDurationBetween(start == null ? 0L : start, m.time()));
+                o.addProperty("remaining", TimeFormats.formatRemainingTime(m.time()));
                 arr.add(o);
             }
             JsonObject result = new JsonObject();

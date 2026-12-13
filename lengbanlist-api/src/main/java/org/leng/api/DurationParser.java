@@ -3,7 +3,7 @@ package org.leng.api;
 /**
  * 时长字符串解析：{@code 30s}、{@code 10m}、{@code 7d}、{@code forever}……
  *
- * <p>与核心的处罚时长输入是同一套规则——核心的 {@code TimeUtils} 也委托到这里，
+ * <p>与核心的处罚时长输入是同一套规则——核心的 {@code TimeFormats} 也委托到这里，
  * 扩展不必再抄一份：
  *
  * <ul>

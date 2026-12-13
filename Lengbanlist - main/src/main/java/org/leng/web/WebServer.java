@@ -20,7 +20,7 @@ public class WebServer {
     private final Lengbanlist plugin;
     private HttpServer server;
     private ExecutorService executor;
-    private AuthManager authManager;
+    private WebAuthManager authManager;
     private volatile boolean running;
 
     /** jar 内静态资源在运行期不会变化，首次读取后缓存，避免每个请求都解压 jar。 */
@@ -43,7 +43,7 @@ public class WebServer {
             }
 
             if (authManager == null) {
-                authManager = new AuthManager(secret, username, password);
+                authManager = new WebAuthManager(secret, username, password);
             } else {
                 authManager.reload(secret, username, password);
             }
@@ -113,7 +113,7 @@ public class WebServer {
         plugin.getLogger().info("Web 鉴权配置已刷新（已登出的 token 保持失效，已签发的 token 仍按原有效期有效）");
     }
 
-    public AuthManager getAuthManager() {
+    public WebAuthManager getAuthManager() {
         return authManager;
     }
 
@@ -159,17 +159,30 @@ public class WebServer {
         try {
             String path = exchange.getRequestURI().getPath();
             if (path == null || path.equals("/")) path = "/index.html";
+            // 只允许 jar 内的直系资源路径。.. 与反斜杠没有合法用途，
+            // 放行会让 classpath 查找跑到 web/ 外面去。
+            if (path.contains("..") || path.indexOf('\\') >= 0) {
+                WebResponse.sendError(exchange, 404, "资源不存在");
+                return;
+            }
 
             String resourcePath = "web" + path;
             byte[] bytes = resourceBytes(resourcePath);
             if (bytes != null) {
                 exchange.getResponseHeaders().set("Content-Type", getMimeType(path));
+                // 面板是管理界面，禁止被第三方页面套 iframe，也禁止浏览器猜 MIME。
+                exchange.getResponseHeaders().set("X-Content-Type-Options", "nosniff");
+                exchange.getResponseHeaders().set("X-Frame-Options", "DENY");
                 exchange.sendResponseHeaders(200, bytes.length);
                 exchange.getResponseBody().write(bytes);
                 exchange.close();
                 return;
             }
 
+            if (path.startsWith("/api/")) {
+                WebResponse.sendError(exchange, 404, "接口不存在");
+                return;
+            }
             JsonObject info = new JsonObject();
             info.addProperty("name", "Lengbanlist Web API");
             info.addProperty("version", plugin.getPluginVersion());
@@ -194,6 +207,8 @@ public class WebServer {
                 return;
             }
             exchange.getResponseHeaders().set("Content-Type", "text/html; charset=UTF-8");
+            exchange.getResponseHeaders().set("X-Content-Type-Options", "nosniff");
+            exchange.getResponseHeaders().set("X-Frame-Options", "DENY");
             exchange.sendResponseHeaders(200, bytes.length);
             exchange.getResponseBody().write(bytes);
         } catch (IOException e) {

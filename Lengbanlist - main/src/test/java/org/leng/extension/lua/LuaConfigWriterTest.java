@@ -99,6 +99,15 @@ class LuaConfigWriterTest {
     }
 
     @Test
+    void stripsUtf8BomBeforeLookingForTheSwitch() throws Exception {
+        String text = write("﻿enabled: true\nother: 1\n", false);
+
+        assertTrue(text.contains("enabled: false"), text);
+        assertEquals(1, text.split("enabled:", -1).length - 1,
+                "BOM 不能把首行的 enabled 变成“不存在”，否则会追加出第二个开关：" + text);
+    }
+
+    @Test
     void isIdempotent() throws Exception {
         String first = write("enabled: true\n", false);
         String second = write(first, false);

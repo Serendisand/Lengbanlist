@@ -146,8 +146,8 @@ class BanIdentityTest {
         renameAliceToAlicia();
         db.replaceActiveBan(new BanEntry("Alice", "staff", endTime(), "浣滃紛", false));
 
-        when(plugin.isFeatureEnabled("ban")).thenReturn(true);
-        lenient().when(plugin.isFeatureEnabled("ban-ip")).thenReturn(false);
+        when(plugin.isFeatureSwitchOn("ban")).thenReturn(true);
+        lenient().when(plugin.isFeatureSwitchOn("ban-ip")).thenReturn(false);
         Player player = mock(Player.class);
         when(player.getName()).thenReturn("Alicia");
         when(player.getUniqueId()).thenReturn(UUID.fromString(UUID_ALICE));
@@ -172,8 +172,8 @@ class BanIdentityTest {
     void unbannedPlayerIsNotKickedOnJoin() {
         renameAliceToAlicia();
 
-        when(plugin.isFeatureEnabled("ban")).thenReturn(true);
-        when(plugin.isFeatureEnabled("ban-ip")).thenReturn(false);
+        when(plugin.isFeatureSwitchOn("ban")).thenReturn(true);
+        when(plugin.isFeatureSwitchOn("ban-ip")).thenReturn(false);
         Player player = mock(Player.class);
         when(player.getName()).thenReturn("Alicia");
         when(player.getUniqueId()).thenReturn(UUID.fromString(UUID_ALICE));

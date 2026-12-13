@@ -12,14 +12,16 @@ import org.leng.models.Model;
  * 而收益只是"少一个类型"。
  *
  * <p>取不到模型时 {@link #current()} 返回 {@code null}——调用方必须自行兜底，
- * 而不是假定一定有人设文案。核心侧的兜底是 {@code ConsoleText}。
+ * 而不是假定一定有人设文案。核心侧的兜底是 {@code ConsoleMessages}。
  */
 public interface Messages {
 
     /** 当前生效的模型；尚未加载或无可用模型时返回 {@code null}。 */
+    @Deprecated
     Model current();
 
     /** 当前模型名；无模型时返回空串。 */
+    @Deprecated
     String currentName();
 
     /**
@@ -28,16 +30,38 @@ public interface Messages {
      * <p>扩展自己发全服消息时用它，保证与控制台、核心命令的观感一致；
      * 不要在自己的配置里再抄一份前缀。
      */
+    @Deprecated
     String prefix();
+
+    /** 当前生效的模型；尚未加载或无可用模型时返回 {@code null}。 */
+    default Model getCurrentModel() {
+        return current();
+    }
+
+    /** 当前模型名；无模型时返回空串。 */
+    default String getCurrentModelName() {
+        return currentName();
+    }
+
+    /** 核心聊天前缀；与控制台、核心命令保持同一观感。 */
+    default String getMessagePrefix() {
+        return prefix();
+    }
 
     /** 当前是否有可用模型。 */
     default boolean hasModel() {
-        return current() != null;
+        return getCurrentModel() != null;
     }
 
     /** 当前模型名；为空时返回 {@code fallback}。 */
-    default String currentNameOr(String fallback) {
-        String name = currentName();
+    default String getCurrentModelNameOrDefault(String fallback) {
+        String name = getCurrentModelName();
         return name == null || name.isBlank() ? fallback : name;
+    }
+
+    /** 旧名，保留给已发布的扩展；新代码请用 {@link #getCurrentModelNameOrDefault}。 */
+    @Deprecated
+    default String currentNameOr(String fallback) {
+        return getCurrentModelNameOrDefault(fallback);
     }
 }

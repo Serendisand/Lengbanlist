@@ -9,7 +9,7 @@ import org.leng.Lengbanlist;
 import org.leng.service.BanManager;
 import org.leng.object.BanEntry;
 import org.leng.object.BanIpEntry;
-import org.leng.util.TimeUtils;
+import org.leng.util.TimeFormats;
 
 import java.io.IOException;
 import java.util.List;
@@ -18,7 +18,7 @@ import java.util.concurrent.atomic.AtomicReference;
 
 public class BanController extends WebController {
 
-    public BanController(Lengbanlist plugin, AuthManager authManager) {
+    public BanController(Lengbanlist plugin, WebAuthManager authManager) {
         super(plugin, authManager);
     }
 
@@ -44,23 +44,27 @@ public class BanController extends WebController {
         try {
             JsonObject json = JsonParser.parseString(WebResponse.readBody(exchange)).getAsJsonObject();
             String target = json.get("target").getAsString();
+            if (target == null || target.isBlank()) {
+                WebResponse.sendError(exchange, 400, "target 不能为空");
+                return;
+            }
             String duration = json.has("duration") ? json.get("duration").getAsString() : "7d";
             String reason = json.has("reason") ? json.get("reason").getAsString() : "管理员操作";
 
             String staff = authManager.resolveActor(extractToken(exchange));
             final String finalStaff = staff;
 
-            long durationMs = TimeUtils.parseTime(duration);
-            if (durationMs <= 0) durationMs = TimeUtils.daysToMillis(7);
-            long endTime = TimeUtils.calculateEndTime(durationMs);
+            long durationMs = TimeFormats.parseTime(duration);
+            if (durationMs <= 0) durationMs = TimeFormats.daysToMillis(7);
+            long endTime = TimeFormats.calculateEndTime(durationMs);
 
-            String feature = org.leng.util.IpMatcher.looksLikeIp(target) ? "ban-ip" : "ban";
+            String feature = org.leng.util.IpPatternMatcher.looksLikeIp(target) ? "ban-ip" : "ban";
             if (!requireFeature(exchange, feature)) return;
 
-            boolean isIp = org.leng.util.IpMatcher.looksLikeIp(target);
+            boolean isIp = org.leng.util.IpPatternMatcher.looksLikeIp(target);
             String resolvedTarget = target;
             if (isIp) {
-                resolvedTarget = org.leng.util.IpMatcher.normalizeIpOrCidr(target);
+                resolvedTarget = org.leng.util.IpPatternMatcher.normalizeIpOrCidr(target);
                 if (resolvedTarget == null) {
                     WebResponse.sendError(exchange, 400, "无效的 IP 或 CIDR 格式");
                     return;
@@ -72,7 +76,7 @@ public class BanController extends WebController {
             AtomicReference<BanManager.BanMutationResult> mutationResult =
                     new AtomicReference<>(BanManager.BanMutationResult.DATABASE_ERROR);
             boolean completed = runSync(exchange, () -> {
-                if (!plugin.getPunishmentGate().canPunishTarget(plugin.getPunishmentGate().webOperatorWeight(), finalTarget)) {
+                if (!plugin.getPunishmentGate().canPunishIpTarget(plugin.getPunishmentGate().getWebOperatorPriority(), finalTarget)) {
                     permissionDenied.set(true);
                     return;
                 }
@@ -93,7 +97,7 @@ public class BanController extends WebController {
 
             JsonObject result = new JsonObject();
             result.addProperty("success", true);
-            result.addProperty("message", finalTarget + " 已被封禁,时长: " + TimeUtils.formatDuration(durationMs));
+            result.addProperty("message", finalTarget + " 已被封禁,时长: " + TimeFormats.formatDuration(durationMs));
             WebResponse.sendJson(exchange, 200, result.toString());
         } catch (IOException e) {
             WebResponse.sendError(exchange, 413, e.getMessage());
@@ -116,11 +120,15 @@ public class BanController extends WebController {
         try {
             JsonObject json = JsonParser.parseString(WebResponse.readBody(exchange)).getAsJsonObject();
             String target = json.get("target").getAsString();
+            if (target == null || target.isBlank()) {
+                WebResponse.sendError(exchange, 400, "target 不能为空");
+                return;
+            }
             String staff = authManager.resolveActor(extractToken(exchange));
-            boolean isIp = org.leng.util.IpMatcher.looksLikeIp(target);
+            boolean isIp = org.leng.util.IpPatternMatcher.looksLikeIp(target);
             String resolvedTarget = target;
             if (isIp) {
-                resolvedTarget = org.leng.util.IpMatcher.normalizeIpOrCidr(target);
+                resolvedTarget = org.leng.util.IpPatternMatcher.normalizeIpOrCidr(target);
                 if (resolvedTarget == null) {
                     WebResponse.sendError(exchange, 400, "无效的 IP 或 CIDR 格式");
                     return;
@@ -170,8 +178,8 @@ public class BanController extends WebController {
                 o.addProperty("end_time", b.time());
                 o.addProperty("reason", b.reason());
                 o.addProperty("active", b.isActive());
-                o.addProperty("duration", TimeUtils.formatIssuedDuration(startOf(startTimes, b.target()), b.time()));
-                o.addProperty("remaining", TimeUtils.formatRemaining(b.time()));
+                o.addProperty("duration", TimeFormats.formatDurationBetween(startOf(startTimes, b.target()), b.time()));
+                o.addProperty("remaining", TimeFormats.formatRemainingTime(b.time()));
                 o.addProperty("auto", b.isAuto());
                 arr.add(o);
             }
@@ -207,8 +215,8 @@ public class BanController extends WebController {
                 o.addProperty("end_time", b.time());
                 o.addProperty("reason", b.reason());
                 o.addProperty("active", b.isActive());
-                o.addProperty("duration", TimeUtils.formatIssuedDuration(startOf(startTimes, b.ip()), b.time()));
-                o.addProperty("remaining", TimeUtils.formatRemaining(b.time()));
+                o.addProperty("duration", TimeFormats.formatDurationBetween(startOf(startTimes, b.ip()), b.time()));
+                o.addProperty("remaining", TimeFormats.formatRemainingTime(b.time()));
                 arr.add(o);
             }
             JsonObject result = new JsonObject();

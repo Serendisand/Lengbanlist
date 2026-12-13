@@ -135,7 +135,7 @@ class ExtensionRegistryTest {
         assertNotNull(context);
         assertEquals("vanish", context.extensionId());
         assertEquals(1, registry.commandSpecs().size());
-        assertEquals("vanish", registry.ownerOf("vanish"));
+        assertEquals("vanish", registry.getFeatureOwnerId("vanish"));
         assertTrue(registry.isRegistered("vanish"));
     }
 
@@ -187,7 +187,7 @@ class ExtensionRegistryTest {
 
         assertFalse(registry.isRegistered("chestui"), "失败的注册必须完整回滚");
         assertTrue(registry.commandSpecs().isEmpty(), "不得留下半截命令");
-        assertNull(registry.ownerOf("chest-ui"));
+        assertNull(registry.getFeatureOwnerId("chest-ui"));
     }
 
     @Test
@@ -255,17 +255,17 @@ class ExtensionRegistryTest {
     @Test
     void installedAndSwitchOnIsActive() throws Exception {
         registry.register(new FakeExtension("freeze").with(spec("f", "freeze", "p")));
-        lenient().when(plugin.isFeatureEnabled("freeze")).thenReturn(true);
+        lenient().when(plugin.isFeatureSwitchOn("freeze")).thenReturn(true);
 
-        assertTrue(registry.isFeatureActive("freeze"));
+        assertTrue(registry.isFeatureAvailable("freeze"));
     }
 
     @Test
     void installedButSwitchOffIsInactive() throws Exception {
         registry.register(new FakeExtension("freeze").with(spec("f", "freeze", "p")));
-        lenient().when(plugin.isFeatureEnabled("freeze")).thenReturn(false);
+        lenient().when(plugin.isFeatureSwitchOn("freeze")).thenReturn(false);
 
-        assertFalse(registry.isFeatureActive("freeze"), "扩展装了但开关关了，功能不该生效");
+        assertFalse(registry.isFeatureAvailable("freeze"), "扩展装了但开关关了，功能不该生效");
     }
 
     @Test
@@ -273,23 +273,23 @@ class ExtensionRegistryTest {
         // 没有任何提供者认领 freeze。Phase 0 阶段还有 22 个功能尚未登记为提供者，
         // 若此时把"无提供者"当作"未安装"而返回 false，这些功能会被整体关停、
         // 直接破坏既有行为。所以未知键必须沿用旧语义（只看开关）。
-        lenient().when(plugin.isFeatureEnabled("freeze")).thenReturn(true);
+        lenient().when(plugin.isFeatureSwitchOn("freeze")).thenReturn(true);
 
         assertFalse(registry.isRegistered("freeze"));
-        assertNull(registry.ownerOf("freeze"));
-        assertTrue(registry.isFeatureActive("freeze"));
+        assertNull(registry.getFeatureOwnerId("freeze"));
+        assertTrue(registry.isFeatureAvailable("freeze"));
     }
 
     @Test
     void unregisteredExtensionNoLongerOwnsItsFeature() throws Exception {
         registry.register(new FakeExtension("freeze").with(spec("f", "freeze", "p")));
-        lenient().when(plugin.isFeatureEnabled("freeze")).thenReturn(true);
-        assertEquals("freeze", registry.ownerOf("freeze"));
-        assertTrue(registry.isFeatureActive("freeze"));
+        lenient().when(plugin.isFeatureSwitchOn("freeze")).thenReturn(true);
+        assertEquals("freeze", registry.getFeatureOwnerId("freeze"));
+        assertTrue(registry.isFeatureAvailable("freeze"));
 
         registry.unregister("freeze");
 
-        assertNull(registry.ownerOf("freeze"), "卸载后不该再认领该功能键");
+        assertNull(registry.getFeatureOwnerId("freeze"), "卸载后不该再认领该功能键");
         assertFalse(registry.isRegistered("freeze"));
     }
 
@@ -300,7 +300,7 @@ class ExtensionRegistryTest {
 
         registry.unregisterAll();
 
-        assertTrue(registry.ids().isEmpty());
+        assertTrue(registry.getRegisteredExtensionIds().isEmpty());
         assertTrue(registry.commandSpecs().isEmpty());
     }
 
@@ -350,29 +350,29 @@ class ExtensionRegistryTest {
     void selfGatedExtensionIgnoresCoreConfig() throws Exception {
         registry.register(new SelfGatedFake("kit", true));
         // 核心配置里根本没有 kit 这个键，就算有也不该被读
-        lenient().when(plugin.isFeatureEnabled("kit")).thenReturn(false);
+        lenient().when(plugin.isFeatureSwitchOn("kit")).thenReturn(false);
 
-        assertTrue(registry.isFeatureActive("kit"),
+        assertTrue(registry.isFeatureAvailable("kit"),
                 "自带开关的扩展不该被核心 config.yml 的取值影响——否则开关又有两个来源了");
     }
 
     @Test
     void selfGatedExtensionCanTurnItselfOff() throws Exception {
         registry.register(new SelfGatedFake("kit", false));
-        lenient().when(plugin.isFeatureEnabled("kit")).thenReturn(true);
+        lenient().when(plugin.isFeatureSwitchOn("kit")).thenReturn(true);
 
-        assertFalse(registry.isFeatureActive("kit"), "扩展自己的开关关掉就该失效");
+        assertFalse(registry.isFeatureAvailable("kit"), "扩展自己的开关关掉就该失效");
     }
 
     @Test
     void selfGatedSwitchIsReReadEveryTime() throws Exception {
         SelfGatedFake ext = new SelfGatedFake("kit", true);
         registry.register(ext);
-        assertTrue(registry.isFeatureActive("kit"));
+        assertTrue(registry.isFeatureAvailable("kit"));
 
         ext.switchOn = false;
 
-        assertFalse(registry.isFeatureActive("kit"),
+        assertFalse(registry.isFeatureAvailable("kit"),
                 "开关必须每次现读，不能在注册时快照——脚本改了配置重载后要立刻生效");
     }
 
@@ -399,7 +399,8 @@ class ExtensionRegistryTest {
         File configFile = new File(tempDir.toFile(), "extensions/kit/config.yml");
         assertTrue(configFile.isFile(), "迁移应生成扩展自己的配置文件");
         YamlConfiguration migrated = YamlConfiguration.loadConfiguration(configFile);
-        assertFalse(migrated.getBoolean("features.kit", true), "旧核心开关的值要原样搬过去");
+        assertFalse(migrated.getBoolean("enabled", true), "旧核心开关的值要搬到扩展真正读取的 enabled");
+        assertFalse(migrated.contains("features.kit"), "不能把旧键原样搬过去，扩展不读它");
     }
 
     @Test
@@ -411,13 +412,13 @@ class ExtensionRegistryTest {
         File dir = new File(tempDir.toFile(), "extensions/kit");
         assertTrue(dir.mkdirs());
         YamlConfiguration own = new YamlConfiguration();
-        own.set("features.kit", true);
+        own.set("enabled", true);
         own.save(new File(dir, "config.yml"));
 
         registry.register(new SelfGatedFake("kit", true));
 
         YamlConfiguration after = YamlConfiguration.loadConfiguration(new File(dir, "config.yml"));
-        assertTrue(after.getBoolean("features.kit"), "扩展已经自己写了这个键时，旧核心键不得覆盖它");
+        assertTrue(after.getBoolean("enabled"), "扩展已经自己写了 enabled 时，旧核心键不得覆盖它");
     }
 
     @Test

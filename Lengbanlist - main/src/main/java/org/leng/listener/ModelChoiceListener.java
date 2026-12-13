@@ -5,11 +5,12 @@ import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.Listener;
 import org.bukkit.event.inventory.InventoryClickEvent;
+import org.bukkit.event.inventory.InventoryDragEvent;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.meta.ItemMeta;
 import org.leng.Lengbanlist;
 import org.leng.integration.ModelManager;
-import org.leng.util.Utils;
+import org.leng.util.MessageUtils;
 
 import java.util.List;
 import java.util.Locale;
@@ -58,7 +59,7 @@ public class ModelChoiceListener implements Listener {
             return;
         }
 
-        int page = plugin.getGuiSessionManager().getPage(player.getUniqueId(), ModelManager.MODEL_VIEW);
+        int page = plugin.getGuiSessionStore().getPage(player.getUniqueId(), ModelManager.MODEL_VIEW);
         if (PAGE_PREV.equals(action)) {
             ModelManager.getInstance().openModelSelectionUI(player, page - 1);
         } else if (PAGE_NEXT.equals(action)) {
@@ -66,21 +67,28 @@ public class ModelChoiceListener implements Listener {
         }
     }
 
+    @EventHandler
+    public void onInventoryDrag(InventoryDragEvent event) {
+        if (event.getView().getTitle().equals(ModelManager.MODEL_UI_TITLE)) {
+            event.setCancelled(true);
+        }
+    }
+
     private void pickModel(Player player, String modelName) {
-        if (!plugin.isFeatureEnabled("model")) {
-            plugin.sendFeatureDisabled(player);
+        if (!plugin.isFeatureSwitchOn("model")) {
+            plugin.sendFeatureDisabledMessage(player);
             return;
         }
         if (!player.hasPermission("lengbanlist.model")) {
-            Utils.sendMessage(player, plugin.prefix() + "§c不是你的工作喵！");
+            MessageUtils.sendMessage(player, plugin.getMessagePrefix() + "§c不是你的工作喵！");
             return;
         }
         if (!ModelManager.getInstance().getModels().containsKey(modelName.toLowerCase(Locale.ROOT))) {
-            Utils.sendMessage(player, plugin.prefix() + "§c不认识这个模型喵。");
+            MessageUtils.sendMessage(player, plugin.getMessagePrefix() + "§c不认识这个模型喵。");
             return;
         }
         ModelManager.getInstance().switchModel(modelName);
-        Utils.sendMessage(player, plugin.prefix() + "§a已切换到模型: " + modelName);
+        MessageUtils.sendMessage(player, plugin.getMessagePrefix() + "§a已切换到模型: " + modelName);
         player.playSound(player.getLocation(), Sound.BLOCK_NOTE_BLOCK_PLING, 1.0f, 1.0f);
         player.closeInventory();
     }

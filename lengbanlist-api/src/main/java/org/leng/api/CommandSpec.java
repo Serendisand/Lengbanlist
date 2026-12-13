@@ -87,13 +87,20 @@ public record CommandSpec(String name,
     }
 
     /**
-     * 常用写法：挂到 {@code parent} 下的子命令，例如 {@code sub("vanish", "lban", ...)}
-     * 表示 {@code /lban vanish}。
+     * 常用写法：挂到 {@code parent} 下的子命令，例如
+     * {@code subcommand("vanish", "lban", ...)} 表示 {@code /lban vanish}。
      */
-    public static CommandSpec sub(String name, String parent, String feature, String permission,
-                                  String usage, String description, CommandExecutor executor) {
+    public static CommandSpec subcommand(String name, String parent, String feature, String permission,
+                                         String usage, String description, CommandExecutor executor) {
         return new CommandSpec(name, feature, permission, usage, description,
                 List.of(), executor, null, parent);
+    }
+
+    /** 旧名，保留给已发布的扩展；新代码请用 {@link #subcommand}。 */
+    @Deprecated
+    public static CommandSpec sub(String name, String parent, String feature, String permission,
+                                  String usage, String description, CommandExecutor executor) {
+        return subcommand(name, parent, feature, permission, usage, description, executor);
     }
 
     /** 是否为子命令；{@code false} 表示顶层命令。 */

@@ -40,17 +40,17 @@ class DatabaseManagerNetworkTest {
     void mariadbLifecycle() throws Exception {
         String url = System.getenv("LENGBANLIST_TEST_MARIADB_URL");
         assumeTrue(url != null && !url.trim().isEmpty(), "未配置 LENGBANLIST_TEST_MARIADB_URL，跳过");
-        runLifecycle(DatabaseDialect.MARIADB, url.trim());
+        runLifecycle(SqlDialect.MARIADB, url.trim());
     }
 
     @Test
     void postgresqlLifecycle() throws Exception {
         String url = System.getenv("LENGBANLIST_TEST_POSTGRESQL_URL");
         assumeTrue(url != null && !url.trim().isEmpty(), "未配置 LENGBANLIST_TEST_POSTGRESQL_URL，跳过");
-        runLifecycle(DatabaseDialect.POSTGRESQL, url.trim());
+        runLifecycle(SqlDialect.POSTGRESQL, url.trim());
     }
 
-    private void runLifecycle(DatabaseDialect dialect, String url) throws Exception {
+    private void runLifecycle(SqlDialect dialect, String url) throws Exception {
         String[] parsed = parseJdbcUrl(url);
         String prefix = "database." + dialect.configKey() + ".";
         YamlConfiguration config = new YamlConfiguration();

@@ -43,7 +43,7 @@ class WebhookNotifierTest {
     }
 
     private void enableDelivery() {
-        lenient().when(plugin.isFeatureEnabled("webhook-events")).thenReturn(true);
+        lenient().when(plugin.isFeatureSwitchOn("webhook-events")).thenReturn(true);
         lenient().when(config.getBoolean("webhook.enabled", true)).thenReturn(true);
         lenient().when(config.getString("webhook.url", "")).thenReturn("http://127.0.0.1:1/webhook");
     }
@@ -92,7 +92,7 @@ class WebhookNotifierTest {
 
     @Test
     void notifyEvent_featureDisabled_enqueuesNothing() {
-        when(plugin.isFeatureEnabled("webhook-events")).thenReturn(false);
+        when(plugin.isFeatureSwitchOn("webhook-events")).thenReturn(false);
         WebhookNotifier notifier = newNotifier(10);
 
         notifier.notifyEvent("封禁", "actor", "target", "reason", true);
@@ -103,7 +103,7 @@ class WebhookNotifierTest {
 
     @Test
     void notifyEvent_webhookDisabled_enqueuesNothing() {
-        when(plugin.isFeatureEnabled("webhook-events")).thenReturn(true);
+        when(plugin.isFeatureSwitchOn("webhook-events")).thenReturn(true);
         when(config.getBoolean("webhook.enabled", true)).thenReturn(false);
         WebhookNotifier notifier = newNotifier(10);
 
@@ -115,7 +115,7 @@ class WebhookNotifierTest {
 
     @Test
     void notifyEvent_urlBlank_enqueuesNothing() {
-        when(plugin.isFeatureEnabled("webhook-events")).thenReturn(true);
+        when(plugin.isFeatureSwitchOn("webhook-events")).thenReturn(true);
         when(config.getBoolean("webhook.enabled", true)).thenReturn(true);
         when(config.getString("webhook.url", "")).thenReturn("   ");
         WebhookNotifier notifier = newNotifier(10);
@@ -129,7 +129,7 @@ class WebhookNotifierTest {
 
     @Test
     void notifyEvent_urlWithoutScheme_enqueuesNothing() {
-        when(plugin.isFeatureEnabled("webhook-events")).thenReturn(true);
+        when(plugin.isFeatureSwitchOn("webhook-events")).thenReturn(true);
         when(config.getBoolean("webhook.enabled", true)).thenReturn(true);
         when(config.getString("webhook.url", "")).thenReturn("discord.com/api/webhooks/1/abc");
         WebhookNotifier notifier = newNotifier(10);
@@ -142,7 +142,7 @@ class WebhookNotifierTest {
 
     @Test
     void notifyEvent_actionNotInEventTypes_enqueuesNothing() {
-        when(plugin.isFeatureEnabled("webhook-events")).thenReturn(true);
+        when(plugin.isFeatureSwitchOn("webhook-events")).thenReturn(true);
         when(config.getBoolean("webhook.enabled", true)).thenReturn(true);
         when(config.getString("webhook.url", "")).thenReturn("http://127.0.0.1:1/webhook");
         when(config.getStringList("webhook.event-types")).thenReturn(List.of("踢出"));
