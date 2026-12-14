@@ -47,7 +47,7 @@ public class StatsController extends WebController {
         long now = System.currentTimeMillis();
         int activeBans = 0;
         for (BanEntry b : bans) {
-            if (b.isActive() && b.getTime() > now) activeBans++;
+            if (b.isActive() && b.getExpiresAtMillis() > now) activeBans++;
         }
 
         JsonObject stats = new JsonObject();
@@ -69,9 +69,9 @@ public class StatsController extends WebController {
             obj.addProperty("target", entry.getTarget());
             obj.addProperty("staff", entry.getStaff());
             obj.addProperty("reason", entry.getReason());
-            obj.addProperty("end_time", TimeFormats.formatTimestamp(entry.getTime()));
-            obj.addProperty("remaining", TimeFormats.formatRemainingTime(entry.getTime()));
-            obj.addProperty("active", entry.isActive() && entry.getTime() > now);
+            obj.addProperty("end_time", TimeFormats.formatTimestamp(entry.getExpiresAtMillis()));
+            obj.addProperty("remaining", TimeFormats.formatRemainingTime(entry.getExpiresAtMillis()));
+            obj.addProperty("active", entry.isActive() && entry.getExpiresAtMillis() > now);
             obj.addProperty("auto", entry.isAuto());
             recentBans.add(obj);
         }

@@ -27,8 +27,14 @@ public final class LengbanlistCoreService implements LengbanlistCore {
     }
 
     @Override
-    public String apiVersion() {
+    public String getApiVersion() {
         return ApiVersion.CONTRACT_VERSION;
+    }
+
+    @Override
+    @Deprecated
+    public String apiVersion() {
+        return getApiVersion();
     }
 
     @Override

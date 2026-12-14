@@ -165,8 +165,8 @@ public final class GuiCommands {
                                 "§c" + ban.getTarget(),
                                 "§7处理人：" + ban.getStaff(),
                                 "§7原因：" + ban.getReason(),
-                                "§7封禁时长：§e" + TimeFormats.formatDurationBetween(banStart == null ? 0L : banStart, ban.getTime()),
-                                "§7解封时间：" + TimeFormats.formatTimestamp(ban.getTime())));
+                                "§7封禁时长：§e" + TimeFormats.formatDurationBetween(banStart == null ? 0L : banStart, ban.getExpiresAtMillis()),
+                                "§7解封时间：" + TimeFormats.formatTimestamp(ban.getExpiresAtMillis())));
                     } else if (entry instanceof BanIpEntry) {
                         BanIpEntry banIp = (BanIpEntry) entry;
                         Long ipStart = ipBanStarts.get(banIp.getIp().toLowerCase(java.util.Locale.ROOT));
@@ -174,8 +174,8 @@ public final class GuiCommands {
                                 "§c" + banIp.getIp(),
                                 "§7处理人：" + banIp.getStaff(),
                                 "§7原因：" + banIp.getReason(),
-                                "§7封禁时长：§e" + TimeFormats.formatDurationBetween(ipStart == null ? 0L : ipStart, banIp.getTime()),
-                                "§7解封时间：" + TimeFormats.formatTimestamp(banIp.getTime())));
+                                "§7封禁时长：§e" + TimeFormats.formatDurationBetween(ipStart == null ? 0L : ipStart, banIp.getExpiresAtMillis()),
+                                "§7解封时间：" + TimeFormats.formatTimestamp(banIp.getExpiresAtMillis())));
                     }
                 }
             } else if ("mutes".equals(view)) {
@@ -192,8 +192,8 @@ public final class GuiCommands {
                             "§c" + mute.getTarget(),
                             "§7处理人：" + mute.getStaff(),
                             "§7原因：" + mute.getReason(),
-                            "§7禁言时长：§e" + TimeFormats.formatDurationBetween(muteStart == null ? 0L : muteStart, mute.getTime()),
-                            "§7解禁时间：" + TimeFormats.formatTimestamp(mute.getTime())));
+                            "§7禁言时长：§e" + TimeFormats.formatDurationBetween(muteStart == null ? 0L : muteStart, mute.getExpiresAtMillis()),
+                            "§7解禁时间：" + TimeFormats.formatTimestamp(mute.getExpiresAtMillis())));
                 }
             } else if ("freezes".equals(view)) {
                 List<FreezeEntry> list = new ArrayList<>(plugin.getFreezeManager().all());

@@ -12,7 +12,7 @@ class MuteEntryTest {
         assertEquals("alice", entry.target());
         assertEquals("admin", entry.staff());
         assertEquals(1000L, entry.time());
-        assertEquals(1000L, entry.getEndTime());
+        assertEquals(1000L, entry.getExpiresAtMillis());
         assertEquals("spam", entry.reason());
     }
 

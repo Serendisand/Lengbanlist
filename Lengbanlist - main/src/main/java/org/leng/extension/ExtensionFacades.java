@@ -42,20 +42,40 @@ final class ExtensionFacades {
     static final class MessagesImpl implements Messages {
 
         @Override
-        public Model current() {
+        public Model getCurrentModel() {
             return ModelManager.getCurrentModel();
         }
 
         @Override
-        public String currentName() {
+        public String getCurrentModelName() {
             String name = ModelManager.getCurrentModelName();
             return name == null ? "" : name;
         }
 
         @Override
-        public String prefix() {
+        public String getMessagePrefix() {
             Lengbanlist plugin = Lengbanlist.getInstance();
             return plugin == null ? "" : plugin.getMessagePrefix();
+        }
+
+        // 旧名仅作兼容转发，核心内部一律走上面的新名。
+
+        @Override
+        @Deprecated
+        public Model current() {
+            return getCurrentModel();
+        }
+
+        @Override
+        @Deprecated
+        public String currentName() {
+            return getCurrentModelName();
+        }
+
+        @Override
+        @Deprecated
+        public String prefix() {
+            return getMessagePrefix();
         }
     }
 

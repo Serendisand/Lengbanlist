@@ -561,7 +561,7 @@ void shutdownStorage() {
      */
     public String getConsoleMessage(String key, String... placeholders) {
         Model model = ModelManager.getCurrentModel();
-        String template = model == null ? "" : model.getConsole(key);
+        String template = model == null ? "" : model.getConsoleMessage(key);
         if (template == null || template.isEmpty()) {
             return ConsoleMessages.builtIn(key, placeholders);
         }

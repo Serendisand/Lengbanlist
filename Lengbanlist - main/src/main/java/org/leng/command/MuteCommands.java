@@ -73,7 +73,7 @@ public final class MuteCommands {
                 MessageUtils.sendMessage(sender, plugin.getMessagePrefix() + "§e该目标已有相同时长的禁言记录，未重复禁言。");
                 return true;
             }
-            String muteMessage = currentModel().addMute(target, reason);
+            String muteMessage = currentModel().formatMuteAdded(target, reason);
             if (silent) {
                 MessageUtils.sendMessage(sender, muteMessage);
             } else {
@@ -159,7 +159,7 @@ public final class MuteCommands {
             Map<String, Long> muteStarts = plugin.getDatabaseManager().getActiveStartTimes("mutes");
             for (MuteEntry entry : plugin.getMuteManager().getMuteList()) {
                 Long start = muteStarts.get(entry.getTarget().toLowerCase(Locale.ROOT));
-                MessageUtils.sendMessage(sender, "§c被禁言者：§f" + entry.getTarget() + " §e处理人：§f" + entry.getStaff() + " §e禁言原因：§f" + entry.getReason() + " §f禁言时长：§e" + TimeFormats.formatDurationBetween(start == null ? 0L : start, entry.getTime()) + " §f解禁时间：§b" + TimeFormats.formatTimestamp(entry.getTime()));
+                MessageUtils.sendMessage(sender, "§c被禁言者：§f" + entry.getTarget() + " §e处理人：§f" + entry.getStaff() + " §e禁言原因：§f" + entry.getReason() + " §f禁言时长：§e" + TimeFormats.formatDurationBetween(start == null ? 0L : start, entry.getExpiresAtMillis()) + " §f解禁时间：§b" + TimeFormats.formatTimestamp(entry.getExpiresAtMillis()));
             }
             return true;
         }

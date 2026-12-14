@@ -126,7 +126,7 @@ public class FreezeManager {
         if (entry == null) {
             return false;
         }
-        String key = entry.key();
+        String key = entry.storageKey();
         boolean databaseRemoved;
         try {
             databaseRemoved = db.deleteFreeze(entry.player());
@@ -177,7 +177,7 @@ public class FreezeManager {
                 }
                 frozen.clear();
                 for (FreezeEntry entry : entries) {
-                    frozen.put(entry.key(), entry);
+                    frozen.put(entry.storageKey(), entry);
                 }
                 missCache.clear();
             }

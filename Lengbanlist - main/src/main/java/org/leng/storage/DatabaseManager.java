@@ -902,7 +902,7 @@ public class DatabaseManager {
                 "UPDATE ip_bans SET active = 0 WHERE ip = ? AND active = 1",
                 new Object[]{entry.getIp()},
                 "INSERT INTO ip_bans (ip, staff, end_time, reason, is_auto, active, start_time) VALUES (?, ?, ?, ?, ?, ?, ?)",
-                new Object[]{entry.getIp(), entry.getStaff(), entry.getTime(), entry.getReason(), entry.isAuto(), entry.isActive(), System.currentTimeMillis()}));
+                new Object[]{entry.getIp(), entry.getStaff(), entry.getExpiresAtMillis(), entry.getReason(), entry.isAuto(), entry.isActive(), System.currentTimeMillis()}));
         publishIfApplied(result, SyncEvent.SCOPE_IP_BAN, entry.getIp(), SyncEvent.ACTION_ADD);
         return result;
     }
@@ -913,7 +913,7 @@ public class DatabaseManager {
                 "UPDATE ip_bans SET active = 0 WHERE ip = ? AND active = 1",
                 new Object[]{banEntry.getIp()},
                 "INSERT INTO ip_bans (ip, staff, end_time, reason, is_auto, active, start_time) VALUES (?, ?, ?, ?, ?, ?, ?)",
-                new Object[]{banEntry.getIp(), banEntry.getStaff(), banEntry.getTime(), banEntry.getReason(),
+                new Object[]{banEntry.getIp(), banEntry.getStaff(), banEntry.getExpiresAtMillis(), banEntry.getReason(),
                         banEntry.isAuto(), banEntry.isActive(), System.currentTimeMillis()},
                 "UPDATE reports SET status = ? WHERE id = ? AND status = ?",
                 new Object[]{status(reportStatus), reportEntry.getId(), status(reportEntry.getStatus())}));
@@ -926,7 +926,7 @@ public class DatabaseManager {
                 "UPDATE ip_bans SET active = 0 WHERE ip = ? AND active = 1",
                 new Object[]{entry.getIp()},
                 "INSERT INTO ip_bans (ip, staff, end_time, reason, is_auto, active, start_time) VALUES (?, ?, ?, ?, ?, ?, ?)",
-                new Object[]{entry.getIp(), entry.getStaff(), entry.getTime(), entry.getReason(), entry.isAuto(), entry.isActive(), System.currentTimeMillis()}));
+                new Object[]{entry.getIp(), entry.getStaff(), entry.getExpiresAtMillis(), entry.getReason(), entry.isAuto(), entry.isActive(), System.currentTimeMillis()}));
         publishIfApplied(result, SyncEvent.SCOPE_IP_BAN, entry.getIp(), SyncEvent.ACTION_UPDATE);
         return result;
     }
@@ -977,8 +977,8 @@ public class DatabaseManager {
     }
 
     public boolean upsertMute(MuteEntry entry, long startTime) {
-        MuteEntry normalized = new MuteEntry(entry.getTarget().toLowerCase(Locale.ROOT), entry.getStaff(), entry.getTime(), entry.getReason());
-        boolean applied = executeUpdateAffected(upsertSql("mutes", "target", new String[]{"target", "staff", "end_time", "reason", "start_time"}, new String[]{"staff", "end_time", "reason"}), normalized.getTarget(), normalized.getStaff(), normalized.getTime(), normalized.getReason(), startTime) > 0;
+        MuteEntry normalized = new MuteEntry(entry.getTarget().toLowerCase(Locale.ROOT), entry.getStaff(), entry.getExpiresAtMillis(), entry.getReason());
+        boolean applied = executeUpdateAffected(upsertSql("mutes", "target", new String[]{"target", "staff", "end_time", "reason", "start_time"}, new String[]{"staff", "end_time", "reason"}), normalized.getTarget(), normalized.getStaff(), normalized.getExpiresAtMillis(), normalized.getReason(), startTime) > 0;
         publishSyncEvent(SyncEvent.SCOPE_MUTE, normalized.getTarget(), SyncEvent.ACTION_ADD);
         return applied;
     }
@@ -1983,7 +1983,7 @@ public class DatabaseManager {
     }
 
     private Object[] banInsertValues(BanEntry entry) {
-        return new Object[]{entry.getTarget(), resolvedUuid(entry.getTarget()), entry.getStaff(), entry.getTime(),
+        return new Object[]{entry.getTarget(), resolvedUuid(entry.getTarget()), entry.getStaff(), entry.getExpiresAtMillis(),
                 entry.getReason(), entry.isAuto(), entry.isActive(), System.currentTimeMillis()};
     }
 

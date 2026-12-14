@@ -11,8 +11,7 @@ class BanEntryTest {
         BanEntry entry = new BanEntry("alice", "admin", 1234567890L, "spam", true, false);
         assertEquals("alice", entry.getTarget());
         assertEquals("admin", entry.getStaff());
-        assertEquals(1234567890L, entry.getTime());
-        assertEquals(1234567890L, entry.getEndTime());
+        assertEquals(1234567890L, entry.getExpiresAtMillis());
         assertEquals("spam", entry.getReason());
         assertTrue(entry.isAuto());
         assertFalse(entry.isActive());
@@ -28,8 +27,8 @@ class BanEntryTest {
     void withEndTime_returnsNewInstance() {
         BanEntry original = new BanEntry("alice", "admin", 1000L, "spam", false);
         BanEntry extended = original.withEndTime(2000L);
-        assertEquals(1000L, original.getEndTime()); 
-        assertEquals(2000L, extended.getEndTime());
+        assertEquals(1000L, original.getExpiresAtMillis()); 
+        assertEquals(2000L, extended.getExpiresAtMillis());
         assertEquals(original.getTarget(), extended.getTarget());
     }
 
@@ -75,7 +74,7 @@ class BanEntryTest {
     void fromString_parsesValidFormat() {
         BanEntry entry = BanEntry.fromString("alice:admin:1234567890:spam:true:false");
         assertEquals("alice", entry.getTarget());
-        assertEquals(1234567890L, entry.getTime());
+        assertEquals(1234567890L, entry.getExpiresAtMillis());
         assertTrue(entry.isAuto());
         assertFalse(entry.isActive());
     }
@@ -83,6 +82,14 @@ class BanEntryTest {
     @Test
     void fromString_rejectsInvalidFormat() {
         assertThrows(IllegalArgumentException.class, () -> BanEntry.fromString("only:three:parts"));
+    }
+
+    @Test
+    @SuppressWarnings("deprecation")
+    void legacyTimeGetters_stillForwardToExpiresAtMillis() {
+        BanEntry entry = new BanEntry("alice", "admin", 1234567890L, "spam", false);
+        assertEquals(entry.getExpiresAtMillis(), entry.getTime());
+        assertEquals(entry.getExpiresAtMillis(), entry.getEndTime());
     }
 
     @Test

@@ -67,7 +67,7 @@ public class LengbanlistCommand extends Command implements CommandExecutor, TabC
                 }
                 boolean enabled = !plugin.isAutoBroadcastEnabled();
                 plugin.setAutoBroadcastEnabled(enabled);
-                MessageUtils.sendMessage(sender, currentModel.toggleBroadcast(enabled));
+                MessageUtils.sendMessage(sender, currentModel.formatBroadcastToggle(enabled));
                 plugin.getAuditManager().log(enabled ? "开启广播" : "关闭广播", CommandTextUtils.getSenderName(sender), "", "");
                 break;
             case "a":
@@ -759,14 +759,14 @@ public class LengbanlistCommand extends Command implements CommandExecutor, TabC
                 break;
             }
             Long start = banStarts.get(entry.getTarget().toLowerCase(java.util.Locale.ROOT));
-            MessageUtils.sendMessage(sender, "§c被封禁者：§f" + entry.getTarget() + " §e处理人：§f" + entry.getStaff() + " §e封禁原因：§f" + entry.getReason() + " §f封禁时长：§e" + TimeFormats.formatDurationBetween(start == null ? 0L : start, entry.getTime()) + " §f解封时间：§b" + TimeFormats.formatTimestamp(entry.getTime()));
+            MessageUtils.sendMessage(sender, "§c被封禁者：§f" + entry.getTarget() + " §e处理人：§f" + entry.getStaff() + " §e封禁原因：§f" + entry.getReason() + " §f封禁时长：§e" + TimeFormats.formatDurationBetween(start == null ? 0L : start, entry.getExpiresAtMillis()) + " §f解封时间：§b" + TimeFormats.formatTimestamp(entry.getExpiresAtMillis()));
         }
         for (BanIpEntry entry : ipBans) {
             if (shown++ >= LIST_DISPLAY_LIMIT) {
                 break;
             }
             Long start = ipBanStarts.get(entry.getIp().toLowerCase(java.util.Locale.ROOT));
-            MessageUtils.sendMessage(sender, "§c被封禁IP：§f" + entry.getIp() + " §e处理人：§f" + entry.getStaff() + " §e封禁原因：§f" + entry.getReason() + " §f封禁时长：§e" + TimeFormats.formatDurationBetween(start == null ? 0L : start, entry.getTime()) + " §f解封时间：§b" + TimeFormats.formatTimestamp(entry.getTime()));
+            MessageUtils.sendMessage(sender, "§c被封禁IP：§f" + entry.getIp() + " §e处理人：§f" + entry.getStaff() + " §e封禁原因：§f" + entry.getReason() + " §f封禁时长：§e" + TimeFormats.formatDurationBetween(start == null ? 0L : start, entry.getExpiresAtMillis()) + " §f解封时间：§b" + TimeFormats.formatTimestamp(entry.getExpiresAtMillis()));
         }
         int total = bans.size() + ipBans.size();
         if (total > LIST_DISPLAY_LIMIT) {
@@ -802,7 +802,7 @@ public class LengbanlistCommand extends Command implements CommandExecutor, TabC
         Map<String, Long> muteStarts = plugin.getDatabaseManager().getActiveStartTimes("mutes");
         for (MuteEntry entry : plugin.getMuteManager().getMuteList()) {
             Long start = muteStarts.get(entry.getTarget().toLowerCase(java.util.Locale.ROOT));
-            MessageUtils.sendMessage(sender, "§c被禁言者：§f" + entry.getTarget() + " §e处理人：§f" + entry.getStaff() + " §e禁言原因：§f" + entry.getReason() + " §f禁言时长：§e" + TimeFormats.formatDurationBetween(start == null ? 0L : start, entry.getTime()) + " §f解禁时间：§b" + TimeFormats.formatTimestamp(entry.getTime()));
+            MessageUtils.sendMessage(sender, "§c被禁言者：§f" + entry.getTarget() + " §e处理人：§f" + entry.getStaff() + " §e禁言原因：§f" + entry.getReason() + " §f禁言时长：§e" + TimeFormats.formatDurationBetween(start == null ? 0L : start, entry.getExpiresAtMillis()) + " §f解禁时间：§b" + TimeFormats.formatTimestamp(entry.getExpiresAtMillis()));
         }
     }
 }

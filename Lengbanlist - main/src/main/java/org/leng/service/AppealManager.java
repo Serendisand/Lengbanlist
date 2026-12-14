@@ -69,7 +69,7 @@ public class AppealManager {
             }
         }
         long now = System.currentTimeMillis();
-        if (ban == null || ban.getTime() <= now) {
+        if (ban == null || ban.getExpiresAtMillis() <= now) {
             return new Precheck(false, "没有查到该玩家生效中的封禁，无法申诉", player, "", 0L, "");
         }
         int maxPending = Math.max(1, intSetting("appeal.max-pending", 3));
@@ -84,7 +84,7 @@ public class AppealManager {
         String ticket = UUID.randomUUID().toString();
         long ttl = Math.max(1, intSetting("appeal.ticket-ttl-minutes", 30)) * 60000L;
         tickets.put(ticket, new PendingTicket(player, db.getActiveBanId(ban.getTarget()), now + ttl));
-        return new Precheck(true, "", player, ChatColor.stripColor(ban.getReason()), ban.getTime(), ticket);
+        return new Precheck(true, "", player, ChatColor.stripColor(ban.getReason()), ban.getExpiresAtMillis(), ticket);
     }
 
     public Submit submit(String ticket, String contact, String reason) {
@@ -147,7 +147,7 @@ public class AppealManager {
             if (ban == null) {
                 ban = db.getBan(entry.target());
             }
-            if (ban == null || ban.getTime() <= System.currentTimeMillis()) {
+            if (ban == null || ban.getExpiresAtMillis() <= System.currentTimeMillis()) {
                 return false;
             }
             BanManager.BanMutationResult result = plugin.getBanManager()

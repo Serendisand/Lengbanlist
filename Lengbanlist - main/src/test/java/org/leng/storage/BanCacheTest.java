@@ -112,7 +112,7 @@ class BanCacheTest {
                 new BanCache.BanRow(ban("Alice", now + 900_000L, "新"), "")));
 
         assertEquals(1, cache.getUnexpiredBans().size());
-        assertEquals(now + 900_000L, cache.getBan("Alice").getTime());
+        assertEquals(now + 900_000L, cache.getBan("Alice").getExpiresAtMillis());
         assertEquals(1, cache.countUnexpiredBans());
     }
 
@@ -135,7 +135,7 @@ class BanCacheTest {
                 new BanCache.BanRow(ban("Alice", now + 1000L, "旧"), UUID_ALICE),
                 new BanCache.BanRow(ban("Alicia", now + 900_000L, "新"), UUID_ALICE)));
 
-        assertEquals(now + 900_000L, cache.getBanByUuid(UUID_ALICE).getTime());
+        assertEquals(now + 900_000L, cache.getBanByUuid(UUID_ALICE).getExpiresAtMillis());
         assertEquals(2, cache.getUnexpiredBans().size(), "两个名字各自的记录都还在，只是 UUID 索引取最新那条");
     }
 

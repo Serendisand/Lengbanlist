@@ -11,7 +11,7 @@ class BanIpEntryTest {
         BanIpEntry entry = new BanIpEntry("10.0.0.1", "admin", 1000L, "spam", true, false);
         assertEquals("10.0.0.1", entry.getIp());
         assertEquals("admin", entry.getStaff());
-        assertEquals(1000L, entry.getEndTime());
+        assertEquals(1000L, entry.getExpiresAtMillis());
         assertTrue(entry.isAuto());
         assertFalse(entry.isActive());
     }
@@ -20,8 +20,8 @@ class BanIpEntryTest {
     void withEndTime_returnsNewInstance() {
         BanIpEntry original = new BanIpEntry("10.0.0.1", "admin", 1000L, "spam", false);
         BanIpEntry extended = original.withEndTime(2000L);
-        assertEquals(1000L, original.getEndTime());
-        assertEquals(2000L, extended.getEndTime());
+        assertEquals(1000L, original.getExpiresAtMillis());
+        assertEquals(2000L, extended.getExpiresAtMillis());
     }
 
     @Test

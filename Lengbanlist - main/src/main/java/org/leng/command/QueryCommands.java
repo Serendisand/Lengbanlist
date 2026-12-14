@@ -200,7 +200,7 @@ public final class QueryCommands {
             if (IpPatternMatcher.isIp(ip)) {
                 for (BanIpEntry entry : plugin.getBanManager().getBanIpList()) {
                     if (IpPatternMatcher.isCidrLike(entry.getIp()) && IpPatternMatcher.cidrMatches(ip, entry.getIp())) {
-                        MessageUtils.sendMessage(sender, plugin.getMessagePrefix() + "§c命中网段封禁: §f" + entry.getIp() + " §7原因: " + entry.getReason() + " §7解封时间: " + TimeFormats.formatTimestamp(entry.getTime()));
+                        MessageUtils.sendMessage(sender, plugin.getMessagePrefix() + "§c命中网段封禁: §f" + entry.getIp() + " §7原因: " + entry.getReason() + " §7解封时间: " + TimeFormats.formatTimestamp(entry.getExpiresAtMillis()));
                     }
                 }
             }
@@ -286,16 +286,16 @@ public final class QueryCommands {
 
             if (isIp) {
                 for (BanIpEntry ban : plugin.getDatabaseManager().getIpBansByIp(target)) {
-                    raw.add(new HistoryEntry(ban.getTime(), "ipban", ban, startOf(ipBanStarts, ban.getTime())));
+                    raw.add(new HistoryEntry(ban.getExpiresAtMillis(), "ipban", ban, startOf(ipBanStarts, ban.getExpiresAtMillis())));
                 }
             } else {
                 for (BanEntry ban : plugin.getDatabaseManager().getBansByPlayer(target)) {
-                    raw.add(new HistoryEntry(ban.getTime(), "ban", ban, startOf(banStarts, ban.getTime())));
+                    raw.add(new HistoryEntry(ban.getExpiresAtMillis(), "ban", ban, startOf(banStarts, ban.getExpiresAtMillis())));
                 }
             }
 
             for (MuteEntry mute : plugin.getDatabaseManager().getMutesByPlayer(target)) {
-                raw.add(new HistoryEntry(mute.getTime(), "mute", mute, startOf(muteStarts, mute.getTime())));
+                raw.add(new HistoryEntry(mute.getExpiresAtMillis(), "mute", mute, startOf(muteStarts, mute.getExpiresAtMillis())));
             }
 
             for (WarnEntry warn : plugin.getDatabaseManager().getWarnings(target, false)) {
@@ -364,35 +364,35 @@ public final class QueryCommands {
                         BanEntry b = (BanEntry) data;
                         boolean inactive = !b.isActive();
                         boolean expired = b.isExpired();
-                        boolean permanent = b.getTime() == Long.MAX_VALUE;
+                        boolean permanent = b.getExpiresAtMillis() == Long.MAX_VALUE;
                         String durationPart = startTime > 0
-                                ? " §7| 封禁时长: §e" + TimeFormats.formatDurationBetween(startTime, b.getTime()) : "";
+                                ? " §7| 封禁时长: §e" + TimeFormats.formatDurationBetween(startTime, b.getExpiresAtMillis()) : "";
                         if (inactive || expired) {
-                            String expiryAt = permanent ? "永久" : TimeFormats.formatTimestamp(b.getTime());
+                            String expiryAt = permanent ? "永久" : TimeFormats.formatTimestamp(b.getExpiresAtMillis());
                             return "§7- §c封禁 §7| §a已过期 §7| 过期时间: §f" + expiryAt + durationPart + " §7| 处理人: §b" + b.getStaff() + " §7| 原因: §f" + b.getReason();
                         }
-                        String expiryStr = permanent ? "永久" : TimeFormats.formatTimestamp(b.getTime());
+                        String expiryStr = permanent ? "永久" : TimeFormats.formatTimestamp(b.getExpiresAtMillis());
                         return "§7- §c封禁 §7| 处理人: §b" + b.getStaff() + " §7| 封禁至: §f" + expiryStr + durationPart + " §7| 原因: §f" + b.getReason();
                     }
                     case "ipban": {
                         BanIpEntry b = (BanIpEntry) data;
                         boolean inactive = !b.isActive();
                         boolean expired = b.isExpired();
-                        boolean permanent = b.getTime() == Long.MAX_VALUE;
+                        boolean permanent = b.getExpiresAtMillis() == Long.MAX_VALUE;
                         String durationPart = startTime > 0
-                                ? " §7| 封禁时长: §e" + TimeFormats.formatDurationBetween(startTime, b.getTime()) : "";
+                                ? " §7| 封禁时长: §e" + TimeFormats.formatDurationBetween(startTime, b.getExpiresAtMillis()) : "";
                         if (inactive || expired) {
-                            String expiryAt = permanent ? "永久" : TimeFormats.formatTimestamp(b.getTime());
+                            String expiryAt = permanent ? "永久" : TimeFormats.formatTimestamp(b.getExpiresAtMillis());
                             return "§7- §cIP封禁 §7| §a已过期 §7| 过期时间: §f" + expiryAt + durationPart + " §7| 处理人: §b" + b.getStaff() + " §7| 原因: §f" + b.getReason();
                         }
-                        String expiryStr = permanent ? "永久" : TimeFormats.formatTimestamp(b.getTime());
+                        String expiryStr = permanent ? "永久" : TimeFormats.formatTimestamp(b.getExpiresAtMillis());
                         return "§7- §cIP封禁 §7| 处理人: §b" + b.getStaff() + " §7| 封禁至: §f" + expiryStr + durationPart + " §7| 原因: §f" + b.getReason();
                     }
                     case "mute": {
                         MuteEntry m = (MuteEntry) data;
                         String durationPart = startTime > 0
-                                ? " §7| 禁言时长: §e" + TimeFormats.formatDurationBetween(startTime, m.getTime()) : "";
-                        return "§7- §c禁言 §7| 处理人: §b" + m.getStaff() + " §7| 解禁时间: §f" + TimeFormats.formatTimestamp(m.getTime()) + durationPart + " §7| 原因: §f" + m.getReason();
+                                ? " §7| 禁言时长: §e" + TimeFormats.formatDurationBetween(startTime, m.getExpiresAtMillis()) : "";
+                        return "§7- §c禁言 §7| 处理人: §b" + m.getStaff() + " §7| 解禁时间: §f" + TimeFormats.formatTimestamp(m.getExpiresAtMillis()) + durationPart + " §7| 原因: §f" + m.getReason();
                     }
                     case "warn": {
                         WarnEntry w = (WarnEntry) data;

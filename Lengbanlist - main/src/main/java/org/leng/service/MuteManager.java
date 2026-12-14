@@ -50,32 +50,32 @@ public class MuteManager {
             String target = muteEntry.getTarget().toLowerCase(Locale.ROOT);
             Long existing = existingActiveMute(target);
             if (existing != null) {
-                if (existing.equals(muteEntry.getTime())) {
+                if (existing.equals(muteEntry.getExpiresAtMillis())) {
                     return null; 
                 }
                 db.upsertMute(muteEntry);
-                muteCache.put(target, muteEntry.getTime());
+                muteCache.put(target, muteEntry.getExpiresAtMillis());
                 missCache.remove(target);
                 if (isIpTarget(target)) {
-                    ipMuteCache.put(target, muteEntry.getTime());
+                    ipMuteCache.put(target, muteEntry.getExpiresAtMillis());
                 }
                 mutationGeneration++;
                 plugin.getAuditManager().log("修改禁言", muteEntry.getStaff(), muteEntry.getTarget(), muteEntry.getReason());
                 ServerScheduler.runSync(plugin, () -> org.bukkit.Bukkit.getPluginManager()
                         .callEvent(new org.leng.api.events.LengbanlistMuteEvent(muteEntry)));
-                return muteEntry.getTime();
+                return muteEntry.getExpiresAtMillis();
             }
             db.upsertMute(muteEntry);
-            muteCache.put(target, muteEntry.getTime());
+            muteCache.put(target, muteEntry.getExpiresAtMillis());
             missCache.remove(target);
             if (isIpTarget(target)) {
-                ipMuteCache.put(target, muteEntry.getTime());
+                ipMuteCache.put(target, muteEntry.getExpiresAtMillis());
             }
             mutationGeneration++;
             plugin.getAuditManager().log("禁言", muteEntry.getStaff(), muteEntry.getTarget(), muteEntry.getReason());
             ServerScheduler.runSync(plugin, () -> org.bukkit.Bukkit.getPluginManager()
                     .callEvent(new org.leng.api.events.LengbanlistMuteEvent(muteEntry)));
-            return muteEntry.getTime();
+            return muteEntry.getExpiresAtMillis();
         }
     }
 
@@ -96,11 +96,11 @@ public class MuteManager {
         }
         MuteEntry entry = db.getMute(identityOf(target));
         if (entry == null) return null;
-        if (entry.getTime() == Long.MAX_VALUE || entry.getTime() > System.currentTimeMillis()) {
-            muteCache.put(target, entry.getTime());
-            return entry.getTime();
+        if (entry.getExpiresAtMillis() == Long.MAX_VALUE || entry.getExpiresAtMillis() > System.currentTimeMillis()) {
+            muteCache.put(target, entry.getExpiresAtMillis());
+            return entry.getExpiresAtMillis();
         }
-        db.deleteMuteIfExpiresAt(entry.getTarget().toLowerCase(Locale.ROOT), entry.getTime());
+        db.deleteMuteIfExpiresAt(entry.getTarget().toLowerCase(Locale.ROOT), entry.getExpiresAtMillis());
         mutationGeneration++;
         return null;
     }
@@ -122,7 +122,7 @@ public class MuteManager {
                     wasMuted = true;
                 } else {
                     MuteEntry storedEntry = db.getMute(cacheKey);
-                    if (storedEntry != null && isActive(storedEntry.getTime())) {
+                    if (storedEntry != null && isActive(storedEntry.getExpiresAtMillis())) {
                         wasMuted = true;
                     }
                 }
@@ -163,7 +163,7 @@ public class MuteManager {
             return isActive(cached);
         }
         MuteEntry entry = db.getMute(identityOf(key));
-        return entry != null && isActive(entry.getTime());
+        return entry != null && isActive(entry.getExpiresAtMillis());
     }
 
     public void invalidate(String target) {
@@ -208,14 +208,14 @@ public class MuteManager {
             Map<String, Long> loadedIpMutes = new HashMap<>();
             long now = System.currentTimeMillis();
             for (MuteEntry entry : db.loadMutesForCache()) {
-                if (entry.getTime() == Long.MAX_VALUE || entry.getTime() > now) {
+                if (entry.getExpiresAtMillis() == Long.MAX_VALUE || entry.getExpiresAtMillis() > now) {
                     String targetKey = entry.getTarget().toLowerCase(Locale.ROOT);
-                    loadedMutes.put(targetKey, entry.getTime());
+                    loadedMutes.put(targetKey, entry.getExpiresAtMillis());
                     if (isIpTarget(targetKey)) {
-                        loadedIpMutes.put(targetKey, entry.getTime());
+                        loadedIpMutes.put(targetKey, entry.getExpiresAtMillis());
                     }
                 } else {
-                    db.deleteMuteIfExpiresAt(entry.getTarget().toLowerCase(Locale.ROOT), entry.getTime());
+                    db.deleteMuteIfExpiresAt(entry.getTarget().toLowerCase(Locale.ROOT), entry.getExpiresAtMillis());
                 }
             }
 
@@ -281,7 +281,7 @@ public class MuteManager {
             rememberUnmuted(normalized);
             return null;
         }
-        long endTime = entry.getTime();
+        long endTime = entry.getExpiresAtMillis();
         if (endTime == Long.MAX_VALUE || endTime > System.currentTimeMillis()) {
             synchronized (muteLock) {
                 // 读库期间可能已经解禁；此时不能把旧记录写回缓存，否则会“复活”禁言。
@@ -335,7 +335,7 @@ public class MuteManager {
             rememberUnmuted(normalized);
             return false;
         }
-        long endTime = entry.getTime();
+        long endTime = entry.getExpiresAtMillis();
         if (endTime == Long.MAX_VALUE || endTime > System.currentTimeMillis()) {
             synchronized (muteLock) {
                 // 读库期间可能已经解禁；此时不能把旧记录写回缓存，否则会“复活”禁言。

@@ -37,33 +37,33 @@ class YamlModelTest {
     @Test
     void addBanKeepsSubDayDurationAsIs() throws Exception {
         YamlModel model = model("default");
-        assertEquals("§a玩家 苦力怕 已被封禁 1分钟，原因是：测试", model.addBan("苦力怕", "1分钟", "测试"));
-        assertEquals("§a玩家 苦力怕 已被封禁 30秒，原因是：测试", model.addBan("苦力怕", "30秒", "测试"));
-        assertEquals("§a玩家 苦力怕 已被封禁 6小时，原因是：测试", model.addBan("苦力怕", "6小时", "测试"));
+        assertEquals("§a玩家 苦力怕 已被封禁 1分钟，原因是：测试", model.formatBanAdded("苦力怕", "1分钟", "测试"));
+        assertEquals("§a玩家 苦力怕 已被封禁 30秒，原因是：测试", model.formatBanAdded("苦力怕", "30秒", "测试"));
+        assertEquals("§a玩家 苦力怕 已被封禁 6小时，原因是：测试", model.formatBanAdded("苦力怕", "6小时", "测试"));
     }
 
     @Test
     void addBanKeepsForeverAndDays() throws Exception {
         YamlModel model = model("default");
-        assertEquals("§a玩家 苦力怕 已被封禁 永久，原因是：测试", model.addBan("苦力怕", "永久", "测试"));
-        assertEquals("§a玩家 苦力怕 已被封禁 3天，原因是：测试", model.addBan("苦力怕", "3天", "测试"));
+        assertEquals("§a玩家 苦力怕 已被封禁 永久，原因是：测试", model.formatBanAdded("苦力怕", "永久", "测试"));
+        assertEquals("§a玩家 苦力怕 已被封禁 3天，原因是：测试", model.formatBanAdded("苦力怕", "3天", "测试"));
     }
 
     @Test
     void addBanIpRendersDuration() throws Exception {
         YamlModel model = model("default");
-        assertEquals("§aIP 1.2.3.4 已被封禁 5分钟，原因是：测试", model.addBanIp("1.2.3.4", "5分钟", "测试"));
+        assertEquals("§aIP 1.2.3.4 已被封禁 5分钟，原因是：测试", model.formatIpBanAdded("1.2.3.4", "5分钟", "测试"));
     }
 
     @Test
     void englishModelRendersDurationWithoutSuffixConfig() throws Exception {
         YamlModel model = model("english");
         assertEquals("§bEnglish Model: §aPlayer Steve has been banned 7 days, reason: cheat",
-                model.addBan("Steve", "7 days", "cheat"));
+                model.formatBanAdded("Steve", "7 days", "cheat"));
         assertEquals("§bEnglish Model: §aIP 1.2.3.4 has been banned 5 minutes, reason: cheat",
-                model.addBanIp("1.2.3.4", "5 minutes", "cheat"));
+                model.formatIpBanAdded("1.2.3.4", "5 minutes", "cheat"));
         assertEquals("§bEnglish Model: §aPlayer Steve has been banned permanently, reason: cheat",
-                model.addBan("Steve", "permanently", "cheat"));
+                model.formatBanAdded("Steve", "permanently", "cheat"));
     }
 
     // ---------------------------------------------------------------- 扩展命令补行

@@ -74,7 +74,7 @@ class ExtensionSubcommandTest {
 
             @Override
             public void onEnable(ExtensionContext context) {
-                context.commands().register(CommandSpec.sub(name, "lban", feature, PERMISSION,
+                context.commands().register(CommandSpec.subcommand(name, "lban", feature, PERMISSION,
                         "/lban " + name, "测试子命令", executor));
             }
         });

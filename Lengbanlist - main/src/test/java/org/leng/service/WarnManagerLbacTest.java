@@ -121,7 +121,7 @@ class WarnManagerLbacTest {
         BanEntry ban = captor.getValue();
         assertEquals(WarnManager.AUTO_STAFF, ban.getStaff());
         assertTrue(ban.getReason().contains("[LBAC#1]"));
-        assertTrue(ban.getTime() > now);
+        assertTrue(ban.getExpiresAtMillis() > now);
         verify(server).broadcastMessage(contains("[LBAC]"));
     }
 }

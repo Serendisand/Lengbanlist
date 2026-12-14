@@ -139,13 +139,13 @@ final class BanCache {
             String key = normalize(ban.getTarget());
             BanEntry existing = byTarget.get(key);
 
-            if (existing == null || ban.getTime() > existing.getTime()) {
+            if (existing == null || ban.getExpiresAtMillis() > existing.getExpiresAtMillis()) {
                 byTarget.put(key, ban);
             }
 
             if (!row.uuid().isEmpty()) {
                 BanEntry existingUuid = byUuid.get(row.uuid());
-                if (existingUuid == null || ban.getTime() > existingUuid.getTime()) {
+                if (existingUuid == null || ban.getExpiresAtMillis() > existingUuid.getExpiresAtMillis()) {
                     byUuid.put(row.uuid(), ban);
                 }
             }
@@ -154,7 +154,7 @@ final class BanCache {
         Map<String, BanIpEntry> byIp = new HashMap<>(Math.max(16, ipBans.size() * 2));
         for (BanIpEntry ban : ipBans) {
             BanIpEntry existing = byIp.get(ban.getIp());
-            if (existing == null || ban.getTime() > existing.getTime()) {
+            if (existing == null || ban.getExpiresAtMillis() > existing.getExpiresAtMillis()) {
                 byIp.put(ban.getIp(), ban);
             }
         }
@@ -178,7 +178,7 @@ final class BanCache {
         long now = System.currentTimeMillis();
         List<BanEntry> result = new ArrayList<>();
         for (BanEntry ban : snapshot.bansByTarget.values()) {
-            if (ban.getTime() > now) {
+            if (ban.getExpiresAtMillis() > now) {
                 result.add(ban);
             }
         }
@@ -196,7 +196,7 @@ final class BanCache {
 
     boolean isBanned(String target) {
         BanEntry ban = getBan(target);
-        return ban != null && ban.getTime() > System.currentTimeMillis();
+        return ban != null && ban.getExpiresAtMillis() > System.currentTimeMillis();
     }
 
     BanEntry getBanByUuid(String uuid) {
@@ -209,7 +209,7 @@ final class BanCache {
 
     boolean isBannedByUuid(String uuid) {
         BanEntry ban = getBanByUuid(uuid);
-        return ban != null && ban.getTime() > System.currentTimeMillis();
+        return ban != null && ban.getExpiresAtMillis() > System.currentTimeMillis();
     }
 
     List<BanIpEntry> getUnexpiredIpBans() {
@@ -217,7 +217,7 @@ final class BanCache {
         long now = System.currentTimeMillis();
         List<BanIpEntry> result = new ArrayList<>();
         for (BanIpEntry ban : snapshot.ipBans) {
-            if (ban.getTime() > now) {
+            if (ban.getExpiresAtMillis() > now) {
                 result.add(ban);
             }
         }
@@ -235,7 +235,7 @@ final class BanCache {
 
     boolean isIpBanned(String ip) {
         BanIpEntry ban = getIpBan(ip);
-        return ban != null && ban.getTime() > System.currentTimeMillis();
+        return ban != null && ban.getExpiresAtMillis() > System.currentTimeMillis();
     }
 
     /**
@@ -253,11 +253,11 @@ final class BanCache {
         ensureFresh();
         long now = System.currentTimeMillis();
         BanIpEntry exact = snapshot.ipBansByIp.get(ip);
-        if (exact != null && exact.getTime() > now) {
+        if (exact != null && exact.getExpiresAtMillis() > now) {
             return exact;
         }
         for (BanIpEntry ban : snapshot.ipBans) {
-            if (ban.getTime() <= now) {
+            if (ban.getExpiresAtMillis() <= now) {
                 continue;
             }
             String stored = ban.getIp();
@@ -281,7 +281,7 @@ final class BanCache {
         long now = System.currentTimeMillis();
         int count = 0;
         for (BanEntry ban : snapshot.bansByTarget.values()) {
-            if (ban.getTime() > now) {
+            if (ban.getExpiresAtMillis() > now) {
                 count++;
             }
         }
@@ -293,7 +293,7 @@ final class BanCache {
         long now = System.currentTimeMillis();
         int count = 0;
         for (BanIpEntry ban : snapshot.ipBans) {
-            if (ban.getTime() > now) {
+            if (ban.getExpiresAtMillis() > now) {
                 count++;
             }
         }

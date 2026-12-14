@@ -51,7 +51,7 @@ public class BanManager {
     }
 
     void publishAppliedPlayerBan(BanEntry banEntry, boolean silent) {
-        long durationMillis = issuedDurationMillis(banEntry.getEndTime());
+        long durationMillis = issuedDurationMillis(banEntry.getExpiresAtMillis());
         String duration = TimeFormats.formatDuration(durationMillis, TimeFormats.isEnglishLocale());
 
         Model currentModel = plugin.getModelManager().getCurrentModel();
@@ -89,7 +89,7 @@ public class BanManager {
         String normalized = IpPatternMatcher.normalizeIpOrCidr(banIpEntry.getIp());
         BanIpEntry entry = normalized == null || normalized.equals(banIpEntry.getIp())
                 ? banIpEntry
-                : new BanIpEntry(normalized, banIpEntry.getStaff(), banIpEntry.getEndTime(),
+                : new BanIpEntry(normalized, banIpEntry.getStaff(), banIpEntry.getExpiresAtMillis(),
                         banIpEntry.getReason(), banIpEntry.isAuto(), banIpEntry.isActive());
         if (isPrivateOrReservedIp(entry)) {
             return BanMutationResult.REJECTED_PRIVATE_OR_RESERVED_IP;
@@ -313,7 +313,7 @@ public class BanManager {
                     player.getUniqueId() == null ? "" : player.getUniqueId().toString());
             if (ban != null) {
                 long currentTime = System.currentTimeMillis();
-                if (ban.getTime() <= currentTime) {
+                if (ban.getExpiresAtMillis() <= currentTime) {
                     BanMutationResult result = tryUnbanPlayer(ban.getTarget(), null, true);
                     if (result == BanMutationResult.DATABASE_ERROR) {
                         plugin.getLogger().warning("清理玩家过期封禁失败，本次按未封禁放行: " + player.getName());
@@ -333,7 +333,7 @@ public class BanManager {
             BanIpEntry banIp = getMatchingIpBan(ip);
             if (banIp != null) {
                 long currentTime = System.currentTimeMillis();
-                if (banIp.getTime() <= currentTime) {
+                if (banIp.getExpiresAtMillis() <= currentTime) {
                     BanMutationResult result = tryUnbanIp(banIp.getIp(), null, true);
                     if (result == BanMutationResult.DATABASE_ERROR) {
                         plugin.getLogger().warning("清理过期 IP 封禁失败，本次按未封禁放行: " + banIp.getIp());
