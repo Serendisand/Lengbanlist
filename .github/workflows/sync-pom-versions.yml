@@ -28,7 +28,7 @@ jobs:
         run: bash .github/scripts/sync-pom-versions.sh
 
       - name: 校验 POM
-        run: mvn -B validate
+        run: bash .github/scripts/mvn-retry.sh -B validate
 
       - name: 提交变更
         run: |

@@ -41,10 +41,10 @@ jobs:
         echo "version=$VERSION" >> "$GITHUB_OUTPUT"
 
     - name: Build with Maven
-      run: mvn clean verify -B
+      run: bash .github/scripts/mvn-retry.sh clean verify -B
 
     - name: Deploy lengbanlist-api to GitHub Packages
-      run: mvn -pl lengbanlist-api -am deploy -B -DskipTests
+      run: bash .github/scripts/mvn-retry.sh -pl lengbanlist-api -am deploy -B -DskipTests
 
     - name: Get version from pom.xml
       id: get_version

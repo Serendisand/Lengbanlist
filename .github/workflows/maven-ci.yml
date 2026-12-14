@@ -29,4 +29,4 @@ jobs:
       run: echo "项目版本：$(bash .github/scripts/sync-pom-versions.sh)"
 
     - name: Build & test with Maven
-      run: mvn clean verify -B
+      run: bash .github/scripts/mvn-retry.sh clean verify -B
