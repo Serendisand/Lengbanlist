@@ -32,6 +32,13 @@
                 </exclusion>
             </exclusions>
         </dependency>
+        <!-- 仅测试类路径需要 guava 工具类；固定为已修复版本，生产运行时仍由服务端提供 -->
+        <dependency>
+            <groupId>com.google.guava</groupId>
+            <artifactId>guava</artifactId>
+            <version>33.7.2-android</version>
+            <scope>test</scope>
+        </dependency>
         <dependency>
             <groupId>com.google.code.gson</groupId>
             <artifactId>gson</artifactId>
