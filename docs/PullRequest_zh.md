@@ -279,13 +279,15 @@ mvn test                                   # 跑测试
 
 ### 发布与 API 分发
 
-- 版本号只需要改根目录 `pom.xml` 的 `<version>`；`.github/scripts/sync-pom-versions.sh`
-  会把 `lengbanlist-api` 与 `Lengbanlist - main` 的 `<parent><version>` 同步成同一版本。
-- 提交信息以 `release` 开头时触发 `.github/workflows/release.yml`：同步版本 → 构建 →
+- 版本号只有一个来源：根目录 `pom.xml` 的 `<properties><revision>`。父 POM 与两个子模块
+  的 `<parent><version>` 都写 `${revision}`，改一处即可；`.github/scripts/sync-pom-versions.sh`
+  负责把 `${revision}` 解析成实际版本号（CI 读取版本用）。
+- 提交信息以 `release` 开头时触发 `.github/workflows/release.yml`：构建 →
   把父 POM 与 `lengbanlist-api` 一起 `mvn deploy` 到 GitHub Packages → 创建 GitHub Release。
-- `.github/workflows/maven-ci.yml` 在每次构建前也会执行同一个同步脚本，避免 release
-  提交因为子模块 parent 版本没跟上而红叉。
-- 本地想复现发布构建时，先执行 `bash .github/scripts/sync-pom-versions.sh`，再 `mvn clean install`。
+  `flatten-maven-plugin` 会在 deploy 前把 `${revision}` 展开，发布的 POM 不含占位符。
+- `.github/workflows/maven-ci.yml` 负责 PR 和普通提交的 `clean verify`；release 提交跳过，
+  避免与 `release.yml` 重复构建。
+- 本地发布构建直接 `mvn clean install` 即可，无需预先同步。
 
 ## 验证数据库后端
 

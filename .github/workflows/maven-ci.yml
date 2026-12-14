@@ -11,6 +11,8 @@ on:
 jobs:
   build-and-test:
     runs-on: ubuntu-latest
+    # release 提交由 release.yml 完整构建并发布，这里不再重复跑一遍
+    if: ${{ github.event_name != 'push' || !startsWith(github.event.head_commit.message, 'release') }}
 
     steps:
     - name: Checkout code
@@ -25,7 +27,7 @@ jobs:
         distribution: 'temurin'
         cache: maven
 
-    - name: Sync child pom versions from root pom
+    - name: Resolve project version
       run: echo "项目版本：$(bash .github/scripts/sync-pom-versions.sh)"
 
     - name: Build & test with Maven

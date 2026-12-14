@@ -299,15 +299,17 @@ and Lua loading.
 
 ### Release and API Distribution
 
-- Bump the version only in the root `pom.xml`; `.github/scripts/sync-pom-versions.sh` updates
-  the `<parent><version>` of `lengbanlist-api` and `Lengbanlist - main` to match.
-- A commit message starting with `release` triggers `.github/workflows/release.yml`: sync
-  versions → build → `mvn deploy` the parent POM and `lengbanlist-api` to GitHub Packages →
-  create the GitHub Release.
-- `.github/workflows/maven-ci.yml` runs the same sync script before every build, so a release
-  commit does not turn red merely because the child module parent versions lag behind.
-- To reproduce a release build locally, run `bash .github/scripts/sync-pom-versions.sh` first,
-  then `mvn clean install`.
+- The version has a single source: `<properties><revision>` in the root `pom.xml`. The parent
+  POM and both child modules use `${revision}` for their `<parent><version>`, so one edit is
+  enough; `.github/scripts/sync-pom-versions.sh` resolves `${revision}` to the real version
+  (used by CI).
+- A commit message starting with `release` triggers `.github/workflows/release.yml`: build →
+  `mvn deploy` the parent POM and `lengbanlist-api` to GitHub Packages → create the GitHub
+  Release. `flatten-maven-plugin` expands `${revision}` before deploy so published POMs have
+  no placeholders.
+- `.github/workflows/maven-ci.yml` runs `clean verify` for PRs and normal pushes; release
+  commits skip it so they are not built twice alongside `release.yml`.
+- To reproduce a release build locally, just run `mvn clean install`; no pre-sync needed.
 
 ## Testing Against a Real Database
 

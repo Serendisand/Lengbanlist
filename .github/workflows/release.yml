@@ -34,7 +34,7 @@ jobs:
         server-password: GITHUB_TOKEN
         overwrite-settings: true
 
-    - name: Sync child pom versions from root pom
+    - name: Resolve project version
       id: sync_version
       run: |
         VERSION=$(bash .github/scripts/sync-pom-versions.sh)
