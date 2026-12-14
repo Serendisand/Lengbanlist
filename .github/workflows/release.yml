@@ -125,17 +125,17 @@ jobs:
           if [ -z "$line" ]; then continue; fi
           
           if echo "$line" | grep -qiE '^(feat|add|新增|添加|feature|新功能)'; then
-            FEATURES="${FEATURES}• ${line}\n"
+            FEATURES="${FEATURES}- ${line}\n"
           elif echo "$line" | grep -qiE '^(fix|修复|bug|hotfix|修正)'; then
-            FIXES="${FIXES}• ${line}\n"
+            FIXES="${FIXES}- ${line}\n"
           elif echo "$line" | grep -qiE '^(improve|优化|refactor|重构|perf|改进|改善)'; then
-            IMPROVEMENTS="${IMPROVEMENTS}• ${line}\n"
+            IMPROVEMENTS="${IMPROVEMENTS}- ${line}\n"
           else
             # 跳过空行和 release 开头的（已经被过滤掉了，但以防万一）
             if echo "$line" | grep -qi '^release'; then
               continue
             fi
-            OTHERS="${OTHERS}• ${line}\n"
+            OTHERS="${OTHERS}- ${line}\n"
           fi
         done <<< "$COMMITS"
         

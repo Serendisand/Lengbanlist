@@ -98,13 +98,27 @@ public class GitHubReleaseClient {
             return sb.toString();
         }
 
-        /** 分类计数文案；全为 0 时返回空串。 */
+        /** 本次更新条目总数。 */
+        public int total() {
+            return features + fixes + improvements + others;
+        }
+
+        /** 分类计数文案；全为 0 时返回空串。带总数前缀，例如“本次更新共 5 项：修复 4 个问题，优化 1 项”。 */
         public String categoryLine() {
+            int total = total();
+            if (total <= 0) {
+                return "";
+            }
             StringBuilder sb = new StringBuilder();
-            append(sb, features, "新增 {n} 项功能", "shipped {n} features");
-            append(sb, fixes, "修复 {n} 个问题", "fixed {n} bugs");
-            append(sb, improvements, "优化 {n} 项", "improved {n} things");
-            append(sb, others, "其他 {n} 项", "other {n} changes");
+            if (Zhs.isChinese()) {
+                sb.append("本次更新共 ").append(total).append(" 项：");
+            } else {
+                sb.append(total).append(total == 1 ? " change in total: " : " changes in total: ");
+            }
+            append(sb, features, "新增 {n} 项功能", "{n} new feature(s)");
+            append(sb, fixes, "修复 {n} 个问题", "{n} bug fix(es)");
+            append(sb, improvements, "优化 {n} 项", "{n} improvement(s)");
+            append(sb, others, "其他 {n} 项", "{n} other change(s)");
             return sb.toString();
         }
 
@@ -220,12 +234,12 @@ public class GitHubReleaseClient {
                 section = generic ? NONE : classify(heading);
                 continue;
             }
-            boolean bullet = line.startsWith("- ") || line.startsWith("* ") || line.startsWith("+ ");
-            if (!bullet) {
+            String item = bulletItem(line);
+            if (item == null) {
                 continue;
             }
             // 条目自身能识别就按自身分类；识别不出时才沿用分区标题的分类
-            int kind = classify(line.substring(2));
+            int kind = classify(item);
             if (kind == OTHER && section != NONE) {
                 kind = section;
             }
@@ -237,6 +251,18 @@ public class GitHubReleaseClient {
             }
         }
         return new int[]{features, fixes, improvements, others};
+    }
+
+    /** 去掉列表项前缀（- * + • ·）；不是列表项时返回 null。 */
+    private static String bulletItem(String line) {
+        if (line.length() >= 2 && "-*+•·".indexOf(line.charAt(0)) >= 0
+                && Character.isWhitespace(line.charAt(1))) {
+            return line.substring(2).trim();
+        }
+        if (line.length() >= 1 && "•·".indexOf(line.charAt(0)) >= 0) {
+            return line.substring(1).trim();
+        }
+        return null;
     }
 
     private static final int NONE = -1;
@@ -384,7 +410,13 @@ public class GitHubReleaseClient {
             if (compareVersions(localVersion, summary.version()) < 0) {
                 // 控制台没有点击事件，链接直接以文字给出
                 plugin.getLogger().info("发现新版本：" + localVersion + " -> " + summary.version());
-                plugin.getLogger().info(summary.summaryLine());
+                if (summary.headline() != null && !summary.headline().isBlank()) {
+                    plugin.getLogger().info(summary.headline());
+                }
+                String counts = summary.categoryLine();
+                if (!counts.isEmpty()) {
+                    plugin.getLogger().info(counts);
+                }
                 plugin.getLogger().info("下载地址：" + summary.pageUrl());
             } else {
                 plugin.getLogger().fine("更新检查完成：已是最新版本");

@@ -258,14 +258,18 @@ public interface Model {
         return "§b【点击前往下载】";
     }
 
-    /** 发布说明分类计数文案；全为 0 时返回空串。 */
+    /** 发布说明分类计数文案；全为 0 时返回空串。带总数前缀，例如“本次更新共 5 项：修复 4 个问题，优化 1 项”。 */
     default String formatUpdateCounts(int features, int fixes, int improvements, int others) {
+        int total = features + fixes + improvements + others;
+        if (total <= 0) {
+            return "";
+        }
         StringBuilder sb = new StringBuilder();
         appendCount(sb, features, "新增 %d 项功能");
         appendCount(sb, fixes, "修复 %d 个问题");
         appendCount(sb, improvements, "优化 %d 项");
         appendCount(sb, others, "其他 %d 项");
-        return sb.toString();
+        return "本次更新共 " + total + " 项：" + sb;
     }
 
     private static void appendCount(StringBuilder sb, int count, String template) {

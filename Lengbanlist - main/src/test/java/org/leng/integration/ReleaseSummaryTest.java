@@ -43,6 +43,28 @@ class ReleaseSummaryTest {
     }
 
     @Test
+    void unicodeBulletsFromReleaseBodyAreCounted() {
+        String body = """
+                ## 📝 更新日志
+
+                ### 🔧 问题修复
+                • fix: 同步子模块 parent 版本至 2.2.3
+                • fix: 补充测试作用域 guava 依赖
+                • fix: 排除 spigot-api 传递的 guava 依赖
+                • fix: 为 Maven 步骤增加限流重试
+
+
+                ### ⚡ 优化改进
+                • refactor: 核心统一改用新 API 名称
+                """;
+        int[] counts = GitHubReleaseClient.countReleaseItems(body);
+        assertEquals(0, counts[0]);
+        assertEquals(4, counts[1]);
+        assertEquals(1, counts[2]);
+        assertEquals(0, counts[3]);
+    }
+
+    @Test
     void nullBodyIsZero() {
         int[] counts = GitHubReleaseClient.countReleaseItems(null);
         assertEquals(0, counts[0]);
