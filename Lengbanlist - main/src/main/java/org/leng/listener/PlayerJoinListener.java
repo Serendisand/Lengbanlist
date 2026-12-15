@@ -3,10 +3,13 @@ package org.leng.listener;
 import org.bukkit.Bukkit;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
+import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
+import org.bukkit.event.player.AsyncPlayerPreLoginEvent;
 import org.bukkit.event.player.PlayerJoinEvent;
 import org.leng.Lengbanlist;
 import org.leng.service.BanManager;
+import org.leng.service.BanScreenMessage;
 import org.leng.object.BanIpEntry;
 import org.leng.object.ReportEntry;
 import org.leng.util.CommandTextUtils;
@@ -24,6 +27,30 @@ public class PlayerJoinListener implements Listener {
 
     public PlayerJoinListener(Lengbanlist plugin) {
         this.plugin = plugin;
+    }
+
+    @EventHandler(priority = EventPriority.LOW)
+    public void onPreLogin(AsyncPlayerPreLoginEvent event) {
+        boolean banEnabled = plugin.isFeatureSwitchOn("ban");
+        boolean banIpEnabled = plugin.isFeatureSwitchOn("ban-ip");
+        if (!banEnabled && !banIpEnabled) {
+            return;
+        }
+        try {
+            String ip = event.getAddress() == null ? null : event.getAddress().getHostAddress();
+            BanManager.PreLoginBan ban = plugin.getBanManager().findPreLoginBan(
+                    event.getName(), event.getUniqueId(), ip, banEnabled, banIpEnabled);
+            if (ban == null) {
+                return;
+            }
+            String screen = BanScreenMessage.build(plugin, event.getName(), ban.staff(),
+                    ban.reason(), ban.expiresAtMillis(), ban.type(), plugin.getBanManager().appealUrl());
+            event.disallow(AsyncPlayerPreLoginEvent.Result.KICK_BANNED, screen);
+            plugin.getLogger().info("已拦截封禁玩家登录: " + event.getName()
+                    + (ban.matchedIp() == null ? "" : "（命中 " + ban.matchedIp() + "）"));
+        } catch (Throwable t) {
+            ErrorReporter.record(plugin, "登录前封禁检查失败: " + event.getName(), t);
+        }
     }
 
     @EventHandler

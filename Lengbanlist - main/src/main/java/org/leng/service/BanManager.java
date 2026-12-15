@@ -12,6 +12,7 @@ import org.leng.util.ServerScheduler;
 import org.leng.util.IpPatternMatcher;
 
 import java.util.List;
+import java.util.UUID;
 import org.leng.storage.DatabaseManager;
 
 public class BanManager {
@@ -350,6 +351,64 @@ public class BanManager {
         return false;
     }
 
+    public record PreLoginBan(String target, String staff, String reason, long expiresAtMillis,
+                              String type, String matchedIp) {
+    }
+
+    /** 登录前的封禁判定，不碰 Player，可在异步线程执行；未命中或已过期返回 null。 */
+    public PreLoginBan findPreLoginBan(String name, UUID uuid, String rawIp,
+                                       boolean banEnabled, boolean banIpEnabled) {
+        long now = System.currentTimeMillis();
+        if (banEnabled) {
+            BanEntry ban = name == null || name.isEmpty() ? null : getBanEntry(name);
+            if (ban == null && uuid != null) {
+                ban = getBanEntryByUuid(uuid.toString());
+            }
+            if (ban != null) {
+                if (ban.getExpiresAtMillis() <= now) {
+                    expireBanQuietly(ban.getTarget());
+                } else {
+                    return new PreLoginBan(name, ban.getStaff(), ban.getReason(),
+                            ban.getExpiresAtMillis(), "封禁", null);
+                }
+            }
+        }
+        if (banIpEnabled && rawIp != null && !rawIp.isEmpty()) {
+            BanIpEntry banIp = getMatchingIpBan(rawIp);
+            if (banIp != null) {
+                if (banIp.getExpiresAtMillis() <= now) {
+                    expireIpBanQuietly(banIp.getIp());
+                } else {
+                    return new PreLoginBan(name, banIp.getStaff(), banIp.getReason(),
+                            banIp.getExpiresAtMillis(), "封禁 IP", banIp.getIp());
+                }
+            }
+        }
+        return null;
+    }
+
+    private void expireBanQuietly(String target) {
+        try {
+            BanMutationResult result = tryUnbanPlayer(target, null, true);
+            if (result == BanMutationResult.DATABASE_ERROR) {
+                plugin.getLogger().warning("清理玩家过期封禁失败，本次按未封禁放行: " + target);
+            }
+        } catch (Throwable t) {
+            plugin.getLogger().warning("登录前清理过期封禁异常，本次按未封禁放行: " + target + " (" + t + ")");
+        }
+    }
+
+    private void expireIpBanQuietly(String ip) {
+        try {
+            BanMutationResult result = tryUnbanIp(ip, null, true);
+            if (result == BanMutationResult.DATABASE_ERROR) {
+                plugin.getLogger().warning("清理过期 IP 封禁失败，本次按未封禁放行: " + ip);
+            }
+        } catch (Throwable t) {
+            plugin.getLogger().warning("登录前清理过期 IP 封禁异常，本次按未封禁放行: " + ip + " (" + t + ")");
+        }
+    }
+
     public BanEntry getBanEntry(String target) {
         return db.getBan(target);
     }
@@ -378,7 +437,7 @@ public class BanManager {
         return TimeFormats.ceilToSecond(endTime - System.currentTimeMillis());
     }
 
-    private String appealUrl() {
+    public String appealUrl() {
         AppealManager appeals = plugin.getAppealManager();
         if (appeals == null || !appeals.isPublicEnabled()) {
             return "";
