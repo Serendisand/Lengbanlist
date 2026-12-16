@@ -128,15 +128,14 @@ public class DatabaseManager {
         HikariConfig config = new HikariConfig();
         config.setJdbcUrl("jdbc:sqlite:" + dbFile.getAbsolutePath());
         config.setMaximumPoolSize(1);
-
-        config.setConnectionInitSql("PRAGMA foreign_keys = ON");
+        // 连接级 PRAGMA 交给驱动在每条新连接上执行；
+        // 只靠启动时 execute 一次的话，连接池回收重建后 synchronous / busy_timeout 会退回默认值。
+        config.addDataSourceProperty("foreign_keys", "true");
+        config.addDataSourceProperty("busy_timeout", "5000");
+        config.addDataSourceProperty("synchronous", resolveSqliteSynchronous());
+        config.addDataSourceProperty("journal_size_limit", "16777216");
         dataSource = new HikariDataSource(config);
         execute("PRAGMA journal_mode = WAL");
-        execute("PRAGMA busy_timeout = 5000");
-
-        execute("PRAGMA synchronous = " + resolveSqliteSynchronous());
-
-        execute("PRAGMA journal_size_limit = 16777216");
 
         if (plugin.getStorageConfig().getBoolean("database.sqlite.auto-vacuum", true)) {
             execute("PRAGMA auto_vacuum = INCREMENTAL");

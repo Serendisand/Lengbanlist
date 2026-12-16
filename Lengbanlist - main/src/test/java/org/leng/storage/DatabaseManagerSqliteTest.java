@@ -358,6 +358,23 @@ class DatabaseManagerSqliteTest {
     }
 
     @Test
+    void sqlitePragmasSurviveConnectionPoolRecycle() throws Exception {
+        java.lang.reflect.Field field = DatabaseManager.class.getDeclaredField("dataSource");
+        field.setAccessible(true);
+        com.zaxxer.hikari.HikariDataSource pool = (com.zaxxer.hikari.HikariDataSource) field.get(db);
+        pool.getHikariPoolMXBean().softEvictConnections();
+
+        try (Connection c = db.getConnection();
+             java.sql.Statement s = c.createStatement()) {
+            assertEquals(1, s.executeQuery("PRAGMA synchronous").getInt(1),
+                    "连接池回收重建后 synchronous 仍应是 NORMAL");
+            assertEquals(5000, s.executeQuery("PRAGMA busy_timeout").getInt(1));
+            assertEquals(1, s.executeQuery("PRAGMA foreign_keys").getInt(1));
+            assertEquals(16777216, s.executeQuery("PRAGMA journal_size_limit").getInt(1));
+        }
+    }
+
+    @Test
     void punishmentsRecordIssuedDurationStartTime() {
         long end = System.currentTimeMillis() + 3_600_000L;
         assertEquals(DatabaseManager.WriteResult.APPLIED,
