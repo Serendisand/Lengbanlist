@@ -1,4 +1,4 @@
-[![Minecraft](https://img.shields.io/badge/Minecraft-1.17.1%20~%2026.3+-brightgreen)](https://www.minecraft.net)
+[![Minecraft](https://img.shields.io/badge/Minecraft-1.17.1%20~%2026.4+-brightgreen)](https://www.minecraft.net)
 [![License](https://img.shields.io/badge/License-MPL%202.0-blue)](LICENSE)
 ![Java](https://img.shields.io/badge/Java-17+-orange)
 

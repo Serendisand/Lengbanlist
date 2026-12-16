@@ -43,6 +43,7 @@ public class PlayerJoinListener implements Listener {
             if (ban == null) {
                 return;
             }
+            recordBlockedLogin(event, ip);
             String screen = BanScreenMessage.build(plugin, event.getName(), ban.staff(),
                     ban.reason(), ban.expiresAtMillis(), ban.type(), plugin.getBanManager().appealUrl());
             event.disallow(AsyncPlayerPreLoginEvent.Result.KICK_BANNED, screen);
@@ -50,6 +51,19 @@ public class PlayerJoinListener implements Listener {
                     + (ban.matchedIp() == null ? "" : "（命中 " + ban.matchedIp() + "）"));
         } catch (Throwable t) {
             ErrorReporter.record(plugin, "登录前封禁检查失败: " + event.getName(), t);
+        }
+    }
+
+    /** 预登录就拦下的玩家走不到 prepareJoin，这里补记 IP 与身份历史，供 /lban alts 和 IP 关联使用。 */
+    private void recordBlockedLogin(AsyncPlayerPreLoginEvent event, String ip) {
+        try {
+            PlayerIpHistoryService.saveLoginIp(event.getUniqueId(), event.getName(), ip);
+            if (event.getUniqueId() != null) {
+                plugin.getIdentityResolver().record(event.getUniqueId().toString(),
+                        event.getName(), System.currentTimeMillis());
+            }
+        } catch (Throwable t) {
+            ErrorReporter.record(plugin, "记录封禁玩家登录历史失败: " + event.getName(), t);
         }
     }
 

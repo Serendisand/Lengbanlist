@@ -38,11 +38,16 @@ public class PlayerIpHistoryService {
         if (addr == null) return;
         java.net.InetAddress inet = addr.getAddress();
         if (inet == null) return;
-        String newIP = inet.getHostAddress();
-        if (newIP == null || !isPublicIp(newIP)) return;
+        saveLoginIp(player.getUniqueId(), player.getName(), inet.getHostAddress());
+    }
+
+    /** 无需 Player 实体的版本，登录前事件也能写入 IP 历史。 */
+    public static void saveLoginIp(java.util.UUID uuid, String playerName, String ip) {
+        if (!isPublicIp(ip)) return;
         Lengbanlist plugin = Lengbanlist.getInstance();
         if (plugin == null) return;
-        plugin.getDatabaseManager().recordPlayerLoginIp(player.getUniqueId().toString(), player.getName(), newIP, System.currentTimeMillis());
+        plugin.getDatabaseManager().recordPlayerLoginIp(
+                uuid == null ? "" : uuid.toString(), playerName, ip, System.currentTimeMillis());
     }
 
     public static String getPlayerIp(String player) {

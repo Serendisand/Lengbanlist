@@ -22,6 +22,8 @@ import java.util.UUID;
 @ExtendWith(MockitoExtension.class)
 class BanManagerTest {
 
+    private static final String TEST_UUID = "00000000-0000-0000-0000-000000000001";
+
     @Mock Lengbanlist plugin;
     @Mock DatabaseManager db;
     BanManager manager;
@@ -29,6 +31,8 @@ class BanManagerTest {
     @BeforeEach
     void setUp() {
         when(plugin.getDatabaseManager()).thenReturn(db);
+        org.mockito.Mockito.lenient().when(plugin.getLogger())
+                .thenReturn(java.util.logging.Logger.getLogger("BanManagerTest"));
         manager = new BanManager(plugin);
     }
 
@@ -142,14 +146,13 @@ class BanManagerTest {
 
     @Test
     void findPreLoginBan_activeNameBan_returnsDecision() {
-        BanEntry ban = new BanEntry("PP1", "YunLv_L", inMinutes(60), "刷屏", false);
-        when(db.getBan("PP1")).thenReturn(ban);
+        BanEntry ban = new BanEntry("TestPlayer", "TestStaff", inMinutes(60), "刷屏", false);
+        when(db.getBan("TestPlayer")).thenReturn(ban);
 
-        BanManager.PreLoginBan decision = manager.findPreLoginBan("PP1", null, "1.2.3.4", true, true);
+        BanManager.PreLoginBan decision = manager.findPreLoginBan("TestPlayer", null, "1.2.3.4", true, true);
 
         assertNotNull(decision);
-        assertEquals("PP1", decision.target());
-        assertEquals("YunLv_L", decision.staff());
+        assertEquals("TestStaff", decision.staff());
         assertEquals("刷屏", decision.reason());
         assertEquals("封禁", decision.type());
         assertNull(decision.matchedIp());
@@ -157,12 +160,12 @@ class BanManagerTest {
 
     @Test
     void findPreLoginBan_uuidBanCaughtWhenNameLookupMisses() {
-        BanEntry ban = new BanEntry("PP1", "YunLv_L", inMinutes(60), "开挂", false);
-        UUID uuid = UUID.fromString("170c6842-d06d-30b1-8a4c-791610eb5768");
-        when(db.getBan("PP1")).thenReturn(null);
+        BanEntry ban = new BanEntry("TestPlayer", "TestStaff", inMinutes(60), "开挂", false);
+        UUID uuid = UUID.fromString(TEST_UUID);
+        when(db.getBan("TestPlayer")).thenReturn(null);
         when(db.getBanByUuid(uuid.toString())).thenReturn(ban);
 
-        BanManager.PreLoginBan decision = manager.findPreLoginBan("PP1", uuid, "1.2.3.4", true, false);
+        BanManager.PreLoginBan decision = manager.findPreLoginBan("TestPlayer", uuid, "1.2.3.4", true, false);
 
         assertNotNull(decision);
         assertEquals("封禁", decision.type());
@@ -170,10 +173,10 @@ class BanManagerTest {
 
     @Test
     void findPreLoginBan_ipCidrBan_reportsMatchedRange() {
-        BanIpEntry banIp = new BanIpEntry("1.2.3.0/24", "YunLv_L", inMinutes(30), "代理", false);
+        BanIpEntry banIp = new BanIpEntry("1.2.3.0/24", "TestStaff", inMinutes(30), "代理", false);
         when(db.findMatchingIpBan("1.2.3.4")).thenReturn(banIp);
 
-        BanManager.PreLoginBan decision = manager.findPreLoginBan("PP1", null, "1.2.3.4", true, true);
+        BanManager.PreLoginBan decision = manager.findPreLoginBan("TestPlayer", null, "1.2.3.4", true, true);
 
         assertNotNull(decision);
         assertEquals("封禁 IP", decision.type());
@@ -182,18 +185,40 @@ class BanManagerTest {
 
     @Test
     void findPreLoginBan_switchesOff_returnsNullWithoutTouchingDatabase() {
-        assertNull(manager.findPreLoginBan("PP1", null, "1.2.3.4", false, false));
+        assertNull(manager.findPreLoginBan("TestPlayer", null, "1.2.3.4", false, false));
         verifyNoInteractions(db);
     }
 
     @Test
     void findPreLoginBan_expiredBan_allowsLoginAndClearsRecord() {
-        BanEntry expired = new BanEntry("PP1", "YunLv_L", System.currentTimeMillis() - 1_000L, "旧账", false);
-        when(db.getBan("PP1")).thenReturn(expired);
-        when(db.deactivateBanForUnban(eq("PP1"), anyLong()))
+        BanEntry expired = new BanEntry("TestPlayer", "TestStaff", System.currentTimeMillis() - 1_000L, "旧账", false);
+        when(db.getBan("TestPlayer")).thenReturn(expired);
+        when(db.deactivateBanForUnban(eq("TestPlayer"), anyLong()))
                 .thenReturn(DatabaseManager.WriteResult.NO_CHANGE);
 
-        assertNull(manager.findPreLoginBan("PP1", null, "1.2.3.4", true, true));
-        verify(db).deactivateBanForUnban(eq("PP1"), anyLong());
+        assertNull(manager.findPreLoginBan("TestPlayer", null, "1.2.3.4", true, true));
+        verify(db).deactivateBanForUnban(eq("TestPlayer"), anyLong());
+    }
+
+    @Test
+    void findPreLoginBan_expiredIpBan_allowsLoginAndClearsRecord() {
+        BanIpEntry expired = new BanIpEntry("1.2.3.0/24", "TestStaff",
+                System.currentTimeMillis() - 1_000L, "旧账", false);
+        when(db.findMatchingIpBan("1.2.3.4")).thenReturn(expired);
+        when(db.deactivateIpBanForUnban(eq("1.2.3.0/24"), anyLong()))
+                .thenReturn(DatabaseManager.WriteResult.NO_CHANGE);
+
+        assertNull(manager.findPreLoginBan("TestPlayer", null, "1.2.3.4", true, true));
+        verify(db).deactivateIpBanForUnban(eq("1.2.3.0/24"), anyLong());
+    }
+
+    @Test
+    void findPreLoginBan_cleanupThrows_stillAllowsLogin() {
+        BanEntry expired = new BanEntry("TestPlayer", "TestStaff", System.currentTimeMillis() - 1_000L, "旧账", false);
+        when(db.getBan("TestPlayer")).thenReturn(expired);
+        when(db.deactivateBanForUnban(eq("TestPlayer"), anyLong()))
+                .thenThrow(new IllegalStateException("数据库不可用"));
+
+        assertNull(manager.findPreLoginBan("TestPlayer", null, "1.2.3.4", true, true));
     }
 }

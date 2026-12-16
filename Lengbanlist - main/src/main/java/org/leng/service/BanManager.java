@@ -308,54 +308,28 @@ public class BanManager {
      * @return 是否已判定为需要拦截并安排了踢出
      */
     public boolean checkBanOnJoin(Player player, boolean banEnabled, boolean banIpEnabled) {
-        if (banEnabled) {
-            BanEntry nameBan = getBanEntry(player.getName());
-            BanEntry ban = nameBan != null ? nameBan : getBanEntryByUuid(
-                    player.getUniqueId() == null ? "" : player.getUniqueId().toString());
-            if (ban != null) {
-                long currentTime = System.currentTimeMillis();
-                if (ban.getExpiresAtMillis() <= currentTime) {
-                    BanMutationResult result = tryUnbanPlayer(ban.getTarget(), null, true);
-                    if (result == BanMutationResult.DATABASE_ERROR) {
-                        plugin.getLogger().warning("清理玩家过期封禁失败，本次按未封禁放行: " + player.getName());
-                    }
-                } else {
-                    String kickMessage = BanScreenMessage.build(plugin, player.getName(),
-                            ban.getStaff(), ban.getReason(), ban.getExpiresAtMillis(),
-                            "封禁", appealUrl());
-                    ServerScheduler.runTask(plugin, player, () -> player.kickPlayer(kickMessage));
-                    return true;
-                }
-            }
-        }
-
+        String ip = null;
         if (banIpEnabled && player.getAddress() != null && player.getAddress().getAddress() != null) {
-            String ip = player.getAddress().getAddress().getHostAddress();
-            BanIpEntry banIp = getMatchingIpBan(ip);
-            if (banIp != null) {
-                long currentTime = System.currentTimeMillis();
-                if (banIp.getExpiresAtMillis() <= currentTime) {
-                    BanMutationResult result = tryUnbanIp(banIp.getIp(), null, true);
-                    if (result == BanMutationResult.DATABASE_ERROR) {
-                        plugin.getLogger().warning("清理过期 IP 封禁失败，本次按未封禁放行: " + banIp.getIp());
-                    }
-                } else {
-                    String kickMessage = BanScreenMessage.build(plugin, player.getName(),
-                            banIp.getStaff(), banIp.getReason(), banIp.getExpiresAtMillis(),
-                            "封禁 IP", appealUrl());
-                    ServerScheduler.runTask(plugin, player, () -> player.kickPlayer(kickMessage));
-                    return true;
-                }
-            }
+            ip = player.getAddress().getAddress().getHostAddress();
         }
-        return false;
+        PreLoginBan ban = findPreLoginBan(player.getName(), player.getUniqueId(), ip, banEnabled, banIpEnabled);
+        if (ban == null) {
+            return false;
+        }
+        String kickMessage = BanScreenMessage.build(plugin, player.getName(),
+                ban.staff(), ban.reason(), ban.expiresAtMillis(), ban.type(), appealUrl());
+        ServerScheduler.runTask(plugin, player, () -> player.kickPlayer(kickMessage));
+        return true;
     }
 
-    public record PreLoginBan(String target, String staff, String reason, long expiresAtMillis,
+    public record PreLoginBan(String staff, String reason, long expiresAtMillis,
                               String type, String matchedIp) {
     }
 
-    /** 登录前的封禁判定，不碰 Player，可在异步线程执行；未命中或已过期返回 null。 */
+    /**
+     * 登录封禁判定，不碰 Player，可在异步线程执行；未命中或已过期返回 null。
+     * 登录前事件与进服兜底共用这一套判定，顺序固定为 名字 → UUID → IP/CIDR。
+     */
     public PreLoginBan findPreLoginBan(String name, UUID uuid, String rawIp,
                                        boolean banEnabled, boolean banIpEnabled) {
         long now = System.currentTimeMillis();
@@ -368,7 +342,7 @@ public class BanManager {
                 if (ban.getExpiresAtMillis() <= now) {
                     expireBanQuietly(ban.getTarget());
                 } else {
-                    return new PreLoginBan(name, ban.getStaff(), ban.getReason(),
+                    return new PreLoginBan(ban.getStaff(), ban.getReason(),
                             ban.getExpiresAtMillis(), "封禁", null);
                 }
             }
@@ -379,7 +353,7 @@ public class BanManager {
                 if (banIp.getExpiresAtMillis() <= now) {
                     expireIpBanQuietly(banIp.getIp());
                 } else {
-                    return new PreLoginBan(name, banIp.getStaff(), banIp.getReason(),
+                    return new PreLoginBan(banIp.getStaff(), banIp.getReason(),
                             banIp.getExpiresAtMillis(), "封禁 IP", banIp.getIp());
                 }
             }
