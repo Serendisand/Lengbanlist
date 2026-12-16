@@ -45,7 +45,7 @@
 
     <properties>
         <!-- 唯一版本来源：改这里即可，子模块 parent 版本自动引用 -->
-        <revision>2.2.5</revision>
+        <revision>2.2.6</revision>
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
         <project.reporting.outputEncoding>UTF-8</project.reporting.outputEncoding>
         <maven.compiler.release>17</maven.compiler.release>
