@@ -36,16 +36,16 @@ public class ExpiryReminderJob implements Runnable {
         long deadline = now + leadTime;
         for (BanEntry ban : plugin.getDatabaseManager().getBansExpiringBefore(deadline)) {
             long endTime = ban.getExpiresAtMillis();
-            if (endTime != Long.MAX_VALUE && endTime - now <= leadTime && claim("封禁", ban.getTarget(), endTime)) {
+            if (isDue(now, endTime, leadTime) && claim("封禁", ban.getTarget(), endTime)) {
                 messages.add(model.getExpiryReminder(english ? "ban" : "封禁", ban.getTarget(),
-                        TimeFormats.formatRemainingTime(endTime, english)));
+                        TimeFormats.formatDuration(endTime - now, english)));
             }
         }
         for (MuteEntry mute : plugin.getDatabaseManager().getMutesExpiringBefore(deadline)) {
             long endTime = mute.getExpiresAtMillis();
-            if (endTime != Long.MAX_VALUE && endTime - now <= leadTime && claim("禁言", mute.getTarget(), endTime)) {
+            if (isDue(now, endTime, leadTime) && claim("禁言", mute.getTarget(), endTime)) {
                 messages.add(model.getExpiryReminder(english ? "mute" : "禁言", mute.getTarget(),
-                        TimeFormats.formatRemainingTime(endTime, english)));
+                        TimeFormats.formatDuration(endTime - now, english)));
             }
         }
         if (messages.isEmpty()) {
@@ -60,6 +60,10 @@ public class ExpiryReminderJob implements Runnable {
                 }
             }
         });
+    }
+
+    static boolean isDue(long now, long endTime, long leadTime) {
+        return endTime != Long.MAX_VALUE && endTime > now && endTime - now <= leadTime;
     }
 
     private boolean claim(String kind, String target, long endTime) {

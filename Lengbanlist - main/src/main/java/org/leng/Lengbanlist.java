@@ -81,6 +81,7 @@ public class Lengbanlist extends JavaPlugin {
     private ServerScheduler.SchedulerTask broadcastTask;
     private ServerScheduler.SchedulerTask historyCleanupTask;
     private ServerScheduler.SchedulerTask expiryReminderTask;
+    private ExpiryReminderJob expiryReminderJob;
     private GuiSessionStore guiSessionStore;
     private GuiCommands.Gui guiCommand;
     private ReportSubmitGui reportSubmitGui;
@@ -371,7 +372,8 @@ public void onEnable() {
 
     if (isFeatureAvailable("expiry-reminder")) {
         long periodTicks = Math.max(20L, getConfig().getInt("expiry-reminder.interval", 60) * 20L);
-        expiryReminderTask = ServerScheduler.runTaskTimerAsynchronously(this, new ExpiryReminderJob(this), 200L, periodTicks);
+        if (expiryReminderJob == null) expiryReminderJob = new ExpiryReminderJob(this);
+        expiryReminderTask = ServerScheduler.runTaskTimerAsynchronously(this, expiryReminderJob, 200L, periodTicks);
     }
 }
 
@@ -426,7 +428,8 @@ public void restartScheduledTasks() {
     }
     if (isFeatureAvailable("expiry-reminder")) {
         long periodTicks = Math.max(20L, getConfig().getInt("expiry-reminder.interval", 60) * 20L);
-        expiryReminderTask = ServerScheduler.runTaskTimerAsynchronously(this, new ExpiryReminderJob(this), 200L, periodTicks);
+        if (expiryReminderJob == null) expiryReminderJob = new ExpiryReminderJob(this);
+        expiryReminderTask = ServerScheduler.runTaskTimerAsynchronously(this, expiryReminderJob, 200L, periodTicks);
     }
 
 }
