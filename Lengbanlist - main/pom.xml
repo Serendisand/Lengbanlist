@@ -170,16 +170,64 @@
                                         <exclude>org/sqlite/native/Linux/riscv64/**</exclude>
                                         <exclude>org/sqlite/native/Linux/armv6/**</exclude>
                                         <exclude>org/sqlite/native/Linux/x86/**</exclude>
+                                        <exclude>org/sqlite/native/Linux/arm/**</exclude>
+                                        <exclude>org/sqlite/native/Linux/armv7/**</exclude>
                                         <exclude>org/sqlite/native/Linux-Musl/x86/**</exclude>
+                                        <exclude>org/sqlite/native/Linux-Musl/aarch64/**</exclude>
                                         <exclude>org/sqlite/native/Windows/x86/**</exclude>
                                         <exclude>org/sqlite/native/Windows/armv7/**</exclude>
+                                        <exclude>org/sqlite/native/Windows/aarch64/**</exclude>
+                                        <exclude>META-INF/versions/9/**</exclude>
                                         <exclude>module-info.class</exclude>
+                                    </excludes>
+                                </filter>
+                                <filter>
+                                    <artifact>org.postgresql:postgresql</artifact>
+                                    <excludes>
+                                        <!-- 只保留中文翻译；其余语言与英文源同在基础类里，删掉不影响英文回退 -->
+                                        <exclude>org/postgresql/translation/messages_bg*.class</exclude>
+                                        <exclude>org/postgresql/translation/messages_cs*.class</exclude>
+                                        <exclude>org/postgresql/translation/messages_de*.class</exclude>
+                                        <exclude>org/postgresql/translation/messages_es*.class</exclude>
+                                        <exclude>org/postgresql/translation/messages_fr*.class</exclude>
+                                        <exclude>org/postgresql/translation/messages_it*.class</exclude>
+                                        <exclude>org/postgresql/translation/messages_ja*.class</exclude>
+                                        <exclude>org/postgresql/translation/messages_ko*.class</exclude>
+                                        <exclude>org/postgresql/translation/messages_nl*.class</exclude>
+                                        <exclude>org/postgresql/translation/messages_pl*.class</exclude>
+                                        <exclude>org/postgresql/translation/messages_pt_BR*.class</exclude>
+                                        <exclude>org/postgresql/translation/messages_ru*.class</exclude>
+                                        <exclude>org/postgresql/translation/messages_sr*.class</exclude>
+                                        <exclude>org/postgresql/translation/messages_tr*.class</exclude>
+                                        <exclude>org/postgresql/translation/messages_zh_TW*.class</exclude>
                                     </excludes>
                                 </filter>
                                 <filter>
                                     <artifact>*:*</artifact>
                                     <excludes>
                                         <exclude>module-info.class</exclude>
+                                        <!-- 仅编译期注解 / 构建元数据 -->
+                                        <exclude>org/checkerframework/**</exclude>
+                                        <exclude>com/google/errorprone/**</exclude>
+                                        <exclude>META-INF/maven/**</exclude>
+                                        <exclude>META-INF/native-image/**</exclude>
+                                        <exclude>META-INF/proguard/**</exclude>
+                                        <!-- MySQL Connector/J 的 X Protocol / X DevAPI 及 protobuf：
+                                             插件固定使用经典 jdbc:mysql:// 协议，不会加载这些类 -->
+                                        <exclude>com/mysql/cj/x/**</exclude>
+                                        <exclude>com/mysql/cj/xdevapi/**</exclude>
+                                        <exclude>com/mysql/cj/protocol/x/**</exclude>
+                                        <exclude>com/mysql/cj/MysqlxSession*.class</exclude>
+                                        <exclude>com/mysql/cj/DataStoreMetadataImpl*.class</exclude>
+                                        <exclude>com/mysql/cj/conf/url/XDevApi*.class</exclude>
+                                        <exclude>com/google/protobuf/**</exclude>
+                                        <exclude>google/protobuf/**</exclude>
+                                        <!-- LuaJ 命令行工具类，插件只用嵌入式运行时 -->
+                                        <exclude>lua.class</exclude>
+                                        <exclude>luac.class</exclude>
+                                        <exclude>luac$*.class</exclude>
+                                        <exclude>luajc.class</exclude>
+                                        <exclude>luajc$*.class</exclude>
                                     </excludes>
                                 </filter>
                             </filters>
