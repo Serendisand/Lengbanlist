@@ -391,6 +391,11 @@ public class DatabaseManager {
         createIndexIfMissing("player_ips", "idx_player_ips_uuid", "uuid");
         createIndexIfMissing("player_ip_history", "idx_player_ip_history_uuid", "uuid");
         createIndexIfMissing("name_history", "idx_name_history_name", indexTextColumn("name"));
+        createIndexIfMissing("player_identity", "idx_player_identity_name", indexTextColumn("name"));
+        createIndexIfMissing("appeals", "idx_appeals_target", indexTextColumn("target"));
+        createIndexIfMissing("appeals", "idx_appeals_status", "status");
+        createIndexIfMissing("appeals", "idx_appeals_ticket", "ticket");
+        createIndexIfMissing("reports", "idx_reports_status", "status");
 
         String currentVersion = getMeta("schema.version");
 
@@ -574,8 +579,18 @@ public class DatabaseManager {
             PlayerIdentity byUuid = getIdentityByUuid(input);
             return byUuid.hasUuid() ? byUuid : PlayerIdentity.ofName(input);
         }
-        String uuid = queryOne("SELECT uuid FROM player_identity WHERE LOWER(name) = LOWER(?)",
+        // 先走能命中索引的等值查询（多数情况名字大小写一致），
+        // 没命中再退回忽略大小写的全表扫描，避免每次解析身份都扫表。
+        String uuid = queryOne("SELECT uuid FROM player_identity WHERE name = ?",
                 rs -> value(rs, "uuid"), input);
+        if (uuid == null || uuid.isEmpty()) {
+            uuid = queryOne("SELECT uuid FROM player_identity WHERE LOWER(name) = LOWER(?)",
+                    rs -> value(rs, "uuid"), input);
+        }
+        if (uuid == null || uuid.isEmpty()) {
+            uuid = queryOne("SELECT uuid FROM name_history WHERE name = ?",
+                    rs -> value(rs, "uuid"), input);
+        }
         if (uuid == null || uuid.isEmpty()) {
             uuid = queryOne("SELECT uuid FROM name_history WHERE LOWER(name) = LOWER(?)",
                     rs -> value(rs, "uuid"), input);
