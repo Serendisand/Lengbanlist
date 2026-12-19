@@ -34,6 +34,7 @@ public class ExpiryReminderJob implements Runnable {
         List<String> messages = new ArrayList<>();
 
         long deadline = now + leadTime;
+        pruneAnnounced(now);
         for (BanEntry ban : plugin.getDatabaseManager().getBansExpiringBetween(now, deadline)) {
             long endTime = ban.getExpiresAtMillis();
             if (isDue(now, endTime, leadTime) && claim("封禁", ban.getTarget(), endTime)) {
@@ -73,15 +74,17 @@ public class ExpiryReminderJob implements Runnable {
 
     private boolean claim(String kind, String target, long endTime) {
         String key = kind + "|" + target + "|" + endTime;
-        long now = System.currentTimeMillis();
-        long keepUntil = Math.max(endTime, now + 60_000L);
-        boolean fresh = announced.putIfAbsent(key, keepUntil) == null;
+        long keepUntil = Math.max(endTime, System.currentTimeMillis() + 60_000L);
+        return announced.putIfAbsent(key, keepUntil) == null;
+    }
+
+    /** 每次任务只清一遍过期键，别每认领一条就全表扫一次。 */
+    private void pruneAnnounced(long now) {
         Iterator<Map.Entry<String, Long>> it = announced.entrySet().iterator();
         while (it.hasNext()) {
             if (it.next().getValue() <= now) {
                 it.remove();
             }
         }
-        return fresh;
     }
 }
