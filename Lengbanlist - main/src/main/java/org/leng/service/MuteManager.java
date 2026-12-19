@@ -13,6 +13,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicLong;
 import org.leng.storage.DatabaseManager;
 
 public class MuteManager {
@@ -35,7 +36,8 @@ public class MuteManager {
     private final Map<String, Long> missCache = new ConcurrentHashMap<>();
     private final Object muteLock = new Object();
     private final Object reloadLock = new Object();
-    private long mutationGeneration;
+    // 读路径（每条聊天/命令）不加锁，只对比这个版本号防止读库期间有人改过缓存
+    private final AtomicLong mutationGeneration = new AtomicLong();
 
     public MuteManager(Lengbanlist plugin) throws SQLException {
         this.plugin = plugin;
@@ -59,7 +61,7 @@ public class MuteManager {
                 if (isIpTarget(target)) {
                     ipMuteCache.put(target, muteEntry.getExpiresAtMillis());
                 }
-                mutationGeneration++;
+                mutationGeneration.incrementAndGet();
                 plugin.getAuditManager().log("修改禁言", muteEntry.getStaff(), muteEntry.getTarget(), muteEntry.getReason());
                 ServerScheduler.runSync(plugin, () -> org.bukkit.Bukkit.getPluginManager()
                         .callEvent(new org.leng.api.events.LengbanlistMuteEvent(muteEntry)));
@@ -71,7 +73,7 @@ public class MuteManager {
             if (isIpTarget(target)) {
                 ipMuteCache.put(target, muteEntry.getExpiresAtMillis());
             }
-            mutationGeneration++;
+            mutationGeneration.incrementAndGet();
             plugin.getAuditManager().log("禁言", muteEntry.getStaff(), muteEntry.getTarget(), muteEntry.getReason());
             ServerScheduler.runSync(plugin, () -> org.bukkit.Bukkit.getPluginManager()
                     .callEvent(new org.leng.api.events.LengbanlistMuteEvent(muteEntry)));
@@ -88,7 +90,7 @@ public class MuteManager {
             muteCache.remove(target, cached);
             ipMuteCache.remove(target, cached);
             db.deleteMuteIfExpiresAt(target, cached);
-            mutationGeneration++;
+            mutationGeneration.incrementAndGet();
             return null;
         }
         if (IpPatternMatcher.isIp(target) && hasEquivalentIpMute(target)) {
@@ -101,7 +103,7 @@ public class MuteManager {
             return entry.getExpiresAtMillis();
         }
         db.deleteMuteIfExpiresAt(entry.getTarget().toLowerCase(Locale.ROOT), entry.getExpiresAtMillis());
-        mutationGeneration++;
+        mutationGeneration.incrementAndGet();
         return null;
     }
 
@@ -137,7 +139,7 @@ public class MuteManager {
                 ipMuteCache.remove(storedTarget);
                 missCache.remove(cacheKey);
             }
-            mutationGeneration++;
+            mutationGeneration.incrementAndGet();
             if (wasMuted && anyDeleted) {
                 plugin.getAuditManager().log("解除禁言", actor, target, "");
                 ServerScheduler.runSync(plugin, () -> org.bukkit.Bukkit.getPluginManager()
@@ -199,10 +201,7 @@ public class MuteManager {
 
     private boolean loadStableMuteSnapshot() throws SQLException {
         for (int attempt = 0; attempt < MAX_RELOAD_ATTEMPTS; attempt++) {
-            long generationBeforeLoad;
-            synchronized (muteLock) {
-                generationBeforeLoad = mutationGeneration;
-            }
+            long generationBeforeLoad = mutationGeneration.get();
 
             Map<String, Long> loadedMutes = new HashMap<>();
             Map<String, Long> loadedIpMutes = new HashMap<>();
@@ -220,7 +219,7 @@ public class MuteManager {
             }
 
             synchronized (muteLock) {
-                if (mutationGeneration != generationBeforeLoad) {
+                if (mutationGeneration.get() != generationBeforeLoad) {
                     continue;
                 }
                 muteCache.clear();
@@ -228,7 +227,7 @@ public class MuteManager {
                 ipMuteCache.clear();
                 ipMuteCache.putAll(loadedIpMutes);
                 missCache.clear();
-                mutationGeneration++;
+                mutationGeneration.incrementAndGet();
                 return true;
             }
         }
@@ -248,23 +247,20 @@ public class MuteManager {
             return null;
         }
         String normalized = target.toLowerCase(Locale.ROOT);
+        long generationBeforeRead = mutationGeneration.get();
         Long expired = null;
-        long generationBeforeRead;
-        synchronized (muteLock) {
-            generationBeforeRead = mutationGeneration;
-            Long cached = muteCache.get(normalized);
-            if (cached != null) {
-                if (cached == Long.MAX_VALUE || cached > System.currentTimeMillis()) {
-                    return cached;
-                }
-                muteCache.remove(normalized, cached);
-                ipMuteCache.remove(normalized, cached);
-                expired = cached;
+        Long cached = muteCache.get(normalized);
+        if (cached != null) {
+            if (cached == Long.MAX_VALUE || cached > System.currentTimeMillis()) {
+                return cached;
             }
+            muteCache.remove(normalized, cached);
+            ipMuteCache.remove(normalized, cached);
+            expired = cached;
         }
         if (expired != null) {
             db.deleteMuteIfExpiresAt(normalized, expired);
-            markMutated();
+            mutationGeneration.incrementAndGet();
         }
         if (isKnownUnmuted(normalized)) {
             return null;
@@ -285,7 +281,7 @@ public class MuteManager {
         if (endTime == Long.MAX_VALUE || endTime > System.currentTimeMillis()) {
             synchronized (muteLock) {
                 // 读库期间可能已经解禁；此时不能把旧记录写回缓存，否则会“复活”禁言。
-                if (mutationGeneration == generationBeforeRead) {
+                if (mutationGeneration.get() == generationBeforeRead) {
                     muteCache.put(normalized, endTime);
                 }
             }
@@ -302,23 +298,20 @@ public class MuteManager {
             return false;
         }
         String normalized = playerName.toLowerCase(Locale.ROOT);
+        long generationBeforeRead = mutationGeneration.get();
         Long expired = null;
-        long generationBeforeRead;
-        synchronized (muteLock) {
-            generationBeforeRead = mutationGeneration;
-            Long cached = muteCache.get(normalized);
-            if (cached != null) {
-                if (cached == Long.MAX_VALUE || cached > System.currentTimeMillis()) {
-                    return true;
-                }
-                muteCache.remove(normalized, cached);
-                ipMuteCache.remove(normalized, cached);
-                expired = cached;
+        Long cached = muteCache.get(normalized);
+        if (cached != null) {
+            if (cached == Long.MAX_VALUE || cached > System.currentTimeMillis()) {
+                return true;
             }
+            muteCache.remove(normalized, cached);
+            ipMuteCache.remove(normalized, cached);
+            expired = cached;
         }
         if (expired != null) {
             db.deleteMuteIfExpiresAt(normalized, expired);
-            markMutated();
+            mutationGeneration.incrementAndGet();
         }
         if (isKnownUnmuted(normalized)) {
             return false;
@@ -339,7 +332,7 @@ public class MuteManager {
         if (endTime == Long.MAX_VALUE || endTime > System.currentTimeMillis()) {
             synchronized (muteLock) {
                 // 读库期间可能已经解禁；此时不能把旧记录写回缓存，否则会“复活”禁言。
-                if (mutationGeneration == generationBeforeRead) {
+                if (mutationGeneration.get() == generationBeforeRead) {
                     muteCache.put(normalized, endTime);
                 }
             }
@@ -355,27 +348,41 @@ public class MuteManager {
         if (ip == null || ipMuteCache.isEmpty()) {
             return false;
         }
-        synchronized (muteLock) {
-            long now = System.currentTimeMillis();
-            for (Map.Entry<String, Long> entry : ipMuteCache.entrySet()) {
-                String target = entry.getKey();
-                Long time = entry.getValue();
-                boolean matches = IpPatternMatcher.isCidrLike(target)
-                        ? IpPatternMatcher.cidrMatches(ip, target)
-                        : IpPatternMatcher.sameIp(ip, target);
-                if (matches) {
-                    if (time == Long.MAX_VALUE || time > now) {
-                        return true;
-                    }
-                    ipMuteCache.remove(target, time);
-                    muteCache.remove(target, time);
-                    missCache.remove(target);
-                    db.deleteMuteIfExpiresAt(target, time);
-                    mutationGeneration++;
-                }
+        long now = System.currentTimeMillis();
+        Long exact = ipMuteCache.get(ip);
+        if (exact != null) {
+            if (exact == Long.MAX_VALUE || exact > now) {
+                return true;
             }
-            return false;
+            expireIpMute(ip, exact);
         }
+        for (Map.Entry<String, Long> entry : ipMuteCache.entrySet()) {
+            String target = entry.getKey();
+            if (target.equals(ip)) {
+                continue;
+            }
+            Long time = entry.getValue();
+            boolean matches = IpPatternMatcher.isCidrLike(target)
+                    ? IpPatternMatcher.cidrMatches(ip, target)
+                    : IpPatternMatcher.sameIp(ip, target);
+            if (matches) {
+                if (time == Long.MAX_VALUE || time > now) {
+                    return true;
+                }
+                expireIpMute(target, time);
+            }
+        }
+        return false;
+    }
+
+    private void expireIpMute(String target, long time) {
+        if (!ipMuteCache.remove(target, time)) {
+            return;
+        }
+        muteCache.remove(target, time);
+        missCache.remove(target);
+        db.deleteMuteIfExpiresAt(target, time);
+        mutationGeneration.incrementAndGet();
     }
 
     private boolean isKnownUnmuted(String key) {
@@ -402,9 +409,7 @@ public class MuteManager {
     }
 
     private void markMutated() {
-        synchronized (muteLock) {
-            mutationGeneration++;
-        }
+        mutationGeneration.incrementAndGet();
     }
 
     private static boolean isIpTarget(String target) {
@@ -425,7 +430,7 @@ public class MuteManager {
             ipMuteCache.remove(storedTarget, time);
             muteCache.remove(storedTarget, time);
             db.deleteMuteIfExpiresAt(storedTarget, time);
-            mutationGeneration++;
+            mutationGeneration.incrementAndGet();
         }
         return false;
     }
