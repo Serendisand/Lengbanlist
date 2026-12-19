@@ -1522,14 +1522,16 @@ public class DatabaseManager {
         return new BanIpEntry(value(rs, "ip"), value(rs, "staff"), rs.getLong("end_time"), value(rs, "reason"), readBoolean(rs, "is_auto"), readBoolean(rs, "active"));
     }
 
-    public List<BanEntry> getBansExpiringBefore(long deadline) {
-        return query("SELECT target, staff, end_time, reason, is_auto, active FROM bans WHERE active = 1 AND end_time <= ? ORDER BY end_time ASC",
-                this::readBan, deadline);
+    /** 到期时间落在 (after, deadline] 内的有效封禁；after 过滤掉已过期但尚未清理的记录。 */
+    public List<BanEntry> getBansExpiringBetween(long after, long deadline) {
+        return query("SELECT target, staff, end_time, reason, is_auto, active FROM bans WHERE active = 1 AND end_time > ? AND end_time <= ? ORDER BY end_time ASC",
+                this::readBan, after, deadline);
     }
 
-    public List<MuteEntry> getMutesExpiringBefore(long deadline) {
-        return query("SELECT target, staff, end_time, reason FROM mutes WHERE end_time <= ? ORDER BY end_time ASC",
-                this::readMute, deadline);
+    /** 到期时间落在 (after, deadline] 内的禁言。 */
+    public List<MuteEntry> getMutesExpiringBetween(long after, long deadline) {
+        return query("SELECT target, staff, end_time, reason FROM mutes WHERE end_time > ? AND end_time <= ? ORDER BY end_time ASC",
+                this::readMute, after, deadline);
     }
 
     public boolean cleanupOldData(int retentionDays) {

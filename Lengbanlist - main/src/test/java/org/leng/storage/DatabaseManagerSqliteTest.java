@@ -130,26 +130,28 @@ class DatabaseManagerSqliteTest {
     }
 
     @Test
-    void getBansExpiringBefore_includesOnlyUpcomingAndPermanentExcluded() {
+    void getBansExpiringBetween_includesOnlyUpcomingAndPermanentExcluded() {
         long now = System.currentTimeMillis();
         db.replaceActiveBan(new BanEntry("Soon", "s", now + 30_000L, "快到期", false));
         db.replaceActiveBan(new BanEntry("Later", "s", now + 600_000L, "还早", false));
         db.replaceActiveBan(new BanEntry("Forever", "s", Long.MAX_VALUE, "永久", false));
+        db.replaceActiveBan(new BanEntry("Expired", "s", now - 60_000L, "已过期仍active", false));
 
-        List<BanEntry> expiring = db.getBansExpiringBefore(now + 60_000L);
+        List<BanEntry> expiring = db.getBansExpiringBetween(now, now + 60_000L);
         assertEquals(1, expiring.size());
         assertEquals("Soon", expiring.get(0).getTarget());
     }
 
     @Test
-    void getMutesExpiringBefore_filtersByDeadline() {
+    void getMutesExpiringBetween_filtersByDeadline() {
         long now = System.currentTimeMillis();
 
         db.upsertMute(new MuteEntry("soonmute", "s", now + 10_000L, "快到期"));
         db.upsertMute(new MuteEntry("latermute", "s", now + 600_000L, "还早"));
         db.upsertMute(new MuteEntry("forevermute", "s", Long.MAX_VALUE, "永久"));
+        db.upsertMute(new MuteEntry("expiredmute", "s", now - 60_000L, "已过期"));
 
-        List<MuteEntry> expiring = db.getMutesExpiringBefore(now + 60_000L);
+        List<MuteEntry> expiring = db.getMutesExpiringBetween(now, now + 60_000L);
         assertEquals(1, expiring.size());
         assertEquals("soonmute", expiring.get(0).getTarget());
 

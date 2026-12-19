@@ -34,18 +34,18 @@ public class ExpiryReminderJob implements Runnable {
         List<String> messages = new ArrayList<>();
 
         long deadline = now + leadTime;
-        for (BanEntry ban : plugin.getDatabaseManager().getBansExpiringBefore(deadline)) {
+        for (BanEntry ban : plugin.getDatabaseManager().getBansExpiringBetween(now, deadline)) {
             long endTime = ban.getExpiresAtMillis();
-            if (endTime != Long.MAX_VALUE && endTime - now <= leadTime && claim("封禁", ban.getTarget(), endTime)) {
+            if (isDue(now, endTime, leadTime) && claim("封禁", ban.getTarget(), endTime)) {
                 messages.add(model.getExpiryReminder(english ? "ban" : "封禁", ban.getTarget(),
-                        TimeFormats.formatRemainingTime(endTime, english)));
+                        formatRemaining(now, endTime, english)));
             }
         }
-        for (MuteEntry mute : plugin.getDatabaseManager().getMutesExpiringBefore(deadline)) {
+        for (MuteEntry mute : plugin.getDatabaseManager().getMutesExpiringBetween(now, deadline)) {
             long endTime = mute.getExpiresAtMillis();
-            if (endTime != Long.MAX_VALUE && endTime - now <= leadTime && claim("禁言", mute.getTarget(), endTime)) {
+            if (isDue(now, endTime, leadTime) && claim("禁言", mute.getTarget(), endTime)) {
                 messages.add(model.getExpiryReminder(english ? "mute" : "禁言", mute.getTarget(),
-                        TimeFormats.formatRemainingTime(endTime, english)));
+                        formatRemaining(now, endTime, english)));
             }
         }
         if (messages.isEmpty()) {
@@ -60,6 +60,15 @@ public class ExpiryReminderJob implements Runnable {
                 }
             }
         });
+    }
+
+    static boolean isDue(long now, long endTime, long leadTime) {
+        return endTime != Long.MAX_VALUE && endTime > now && endTime - now <= leadTime;
+    }
+
+    /** 不足 1 秒按 1 秒显示，避免出现「0秒」这种别扭文案。 */
+    static String formatRemaining(long now, long endTime, boolean english) {
+        return TimeFormats.formatDuration(Math.max(endTime - now, 1000L), english);
     }
 
     private boolean claim(String kind, String target, long endTime) {
