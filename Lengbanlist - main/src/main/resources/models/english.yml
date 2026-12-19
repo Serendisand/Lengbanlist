@@ -16,7 +16,7 @@ help:
   - "§7  = §b/ban"
   - "§2✦ §b/lban remove <required>player §7- §3Unban a player"
   - "§7  = §b/unban"
-  - "§2✦ §b/ban-ip <optional>-s <required>IP <required>days <required>reason §7- §3Ban an IP address"
+  - "§2✦ §b/ban-ip <optional>-s <required>IP/player <required>days <required>reason §7- §3Ban an IP address"
   - "§2✦ §b/lban mute <optional>-s <required>player <required>reason §7- §3Mute a player"
   - "§7  = §b/mute"
   - "§2✦ §b/lban unmute <optional>-s <required>player §7- §3Unmute a player"

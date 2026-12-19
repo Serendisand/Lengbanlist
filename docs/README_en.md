@@ -27,7 +27,7 @@ Feature toggles all live under `features` in `config.yml`.
 
 | Module | Commands | Description |
 | --- | --- | --- |
-| Bans / IP bans | `/ban` `/ban-ip` `/unban` `/setban` | Ban a player or an IP with durations in seconds, minutes, hours, days, weeks, months or years, plus `forever` for permanent and `auto` to derive the duration from warning count. Existing bans can be re-timed and re-reasoned at any time. IP range bans (`172.198.2.x`, `172.198.2.0/24`) block an entire network segment in one go |
+| Bans / IP bans | `/ban` `/ban-ip` `/unban` `/setban` | Ban a player or an IP with durations in seconds, minutes, hours, days, weeks, months or years, plus `forever` for permanent and `auto` to derive the duration from warning count. Existing bans can be re-timed and re-reasoned at any time. IP range bans (`172.198.2.x`, `172.198.2.0/24`) block an entire network segment in one go; `/ban-ip` also accepts a player name and resolves it to that player's current or latest login IP |
 | Warning system | `/warn` `/unwarn` | Record and revoke warnings. LBAC auto-ban triggers at 3 warnings within 30 days by default; the threshold, time window and duration ladder are configurable under `warn-escalation`. Revoking warnings below the threshold lifts the ban automatically |
 | Mutes | `/mute` `/unmute` `/listmute` | Timed or permanent mutes; muted players can't chat. Unmute at any time and list all active mutes |
 | Chat filtering | — | Define blocked words in `chatconfig.yml`; hits get replaced automatically. Repeated hits trigger an auto-mute, and suspicious messages notify staff with one-click approve / warn buttons |

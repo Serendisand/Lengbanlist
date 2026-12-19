@@ -117,7 +117,7 @@ public final class BuiltinFeatureCatalog {
             d("ban", "ban", "lengbanlist.ban",
                     "/ban [-s] <玩家名> <时间/auto> <理由>", "封禁玩家", BanCommands.Ban::new),
             d("ban-ip", "ban-ip", "lengbanlist.banip",
-                    "/ban-ip [-s] <IP> <时间/auto> <理由>", "封禁 IP", BanCommands.BanIp::new),
+                    "/ban-ip [-s] <IP/玩家名> <时间/auto> <理由>", "封禁 IP", BanCommands.BanIp::new),
             d("unban", "unban", "lengbanlist.unban",
                     "/unban <玩家名/IP>", "解封玩家", BanCommands.Unban::new),
             d("warn", "warn", "lengbanlist.warn",

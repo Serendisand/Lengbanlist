@@ -17,6 +17,9 @@ import org.leng.util.TimeFormats;
 import java.util.Arrays;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
+import java.util.TreeSet;
+import java.net.InetSocketAddress;
 import org.leng.util.IpPatternMatcher;
 import org.leng.object.BanIpEntry;
 import org.leng.object.PlayerIdentity;
@@ -182,10 +185,11 @@ public final class BanCommands {
             args = parsed.values();
 
             if (args.length < 3) {
-                MessageUtils.sendMessage(sender, "§c用法错误喵: /ban-ip <IP> <时间/auto> <原因>");
+                MessageUtils.sendMessage(sender, "§c用法错误喵: /ban-ip <IP/玩家名> <时间/auto> <原因>");
                 MessageUtils.sendMessage(sender, "§c时间单位喵: s(秒), m(分), h(时), d(天), w(周), M(月), y(年)");
                 MessageUtils.sendMessage(sender, "§c使用 auto 自动计算封禁时间喵");
                 MessageUtils.sendMessage(sender, "§7在第一位加上 -s 可静默执行（不向全服广播）喵");
+                MessageUtils.sendMessage(sender, "§7也可以直接写玩家名，取其当前或最近一次登录的 IP 喵");
                 return false;
             }
 
@@ -193,8 +197,22 @@ public final class BanCommands {
             // 原样存进去的 "1.2.x.x" 永远不会命中，封禁等于没封。
             String ip = IpPatternMatcher.normalizeIpOrCidr(args[0]);
             if (ip == null) {
-                MessageUtils.sendMessage(sender, "§c无效的IP地址或不允许封禁此IP");
-                return false;
+                if (looksLikeIpSyntax(args[0])) {
+                    MessageUtils.sendMessage(sender, "§c无效的IP地址或不允许封禁此IP");
+                    return false;
+                }
+                ip = resolveLogonIp(args[0]);
+                if (ip == null) {
+                    MessageUtils.sendMessage(sender, "§c" + args[0] + " 既不是可用的 IP，也没有查到该玩家的登录 IP。");
+                    return false;
+                }
+                Set<String> shared = playersSharingIp(ip);
+                if (shared.size() > 1) {
+                    MessageUtils.sendMessage(sender, "§cIP " + ip + " 被 " + shared.size()
+                            + " 名玩家共用，疑似 NAT 或代理转发地址，已拒绝按玩家名自动封禁。");
+                    MessageUtils.sendMessage(sender, "§c确认要封禁该地址，请直接执行: /ban-ip " + ip + " <时间/auto> <原因>");
+                    return false;
+                }
             }
 
             if (!plugin.getPunishmentGate().canPunishIpTarget(plugin.getPunishmentGate().getStaffPriority(sender), ip)) {
@@ -242,12 +260,55 @@ public final class BanCommands {
             return true;
         }
 
+        private String resolveLogonIp(String target) {
+            Player online = plugin.getServer().getPlayerExact(target);
+            if (online != null) {
+                InetSocketAddress address = online.getAddress();
+                if (address != null && address.getAddress() != null) {
+                    return IpPatternMatcher.normalizeIpOrCidr(address.getAddress().getHostAddress());
+                }
+            }
+            return IpPatternMatcher.normalizeIpOrCidr(plugin.getDatabaseManager().getPlayerIp(target));
+        }
+
+        /** 看起来像 IP、CIDR 或通配符写法，但没能通过归一化——属于格式错误而非玩家名。 */
+        static boolean looksLikeIpSyntax(String value) {
+            if (value == null || value.isEmpty()) return false;
+            if (value.indexOf(':') >= 0 || value.indexOf('/') >= 0) return true;
+            return value.matches("(?i)[0-9x]+(?:\\.[0-9x]+)+");
+        }
+
+        /** 连接地址或历史记录里共用同一个 IP 的玩家名；超过 1 个说明是 NAT 或代理出口，不能按玩家名自动封。 */
+        private Set<String> playersSharingIp(String ip) {
+            Set<String> names = new TreeSet<>(String.CASE_INSENSITIVE_ORDER);
+            for (Player online : plugin.getServer().getOnlinePlayers()) {
+                InetSocketAddress address = online.getAddress();
+                if (address != null && address.getAddress() != null
+                        && IpPatternMatcher.sameIp(ip, address.getAddress().getHostAddress())) {
+                    names.add(online.getName());
+                }
+            }
+            List<String> recorded = plugin.getDatabaseManager().getPlayersByIp(ip);
+            if (recorded != null) {
+                for (String name : recorded) {
+                    if (name != null && !name.trim().isEmpty()) names.add(name);
+                }
+            }
+            return names;
+        }
+
         @Override
         public List<String> onTabComplete(CommandSender sender, Command command, String alias, String[] args) {
             int offset = (args.length > 0 && args[0].equalsIgnoreCase("-s")) ? 1 : 0;
             if (args.length - offset == 1) {
+                String prefix = args[offset].toLowerCase(Locale.ROOT);
                 List<String> completions = new ArrayList<>();
-                if (offset == 0 && "-s".startsWith(args[0].toLowerCase(Locale.ROOT))) completions.add("-s");
+                if (offset == 0 && "-s".startsWith(prefix)) completions.add("-s");
+                for (Player online : plugin.getServer().getOnlinePlayers()) {
+                    if (online.getName().toLowerCase(Locale.ROOT).startsWith(prefix)) {
+                        completions.add(online.getName());
+                    }
+                }
                 return completions;
             }
             if (args.length - offset == 3) {
