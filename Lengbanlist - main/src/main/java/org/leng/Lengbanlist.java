@@ -67,6 +67,8 @@ import org.leng.web.WebServer;
 import java.io.File;
 import java.io.IOException;
 import java.util.Locale;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 
 public class Lengbanlist extends JavaPlugin {
     private static volatile Lengbanlist instance;
@@ -116,6 +118,20 @@ public class Lengbanlist extends JavaPlugin {
 
     private boolean eulaAgreed = false;
     private boolean initializationFailed = false;
+    // 聊天/命令热路径每次都读 features.* 和 prefix，YAML 路径解析开销不小，这里缓存到配置重载
+    private final Map<String, Boolean> featureSwitchCache = new ConcurrentHashMap<>();
+    private volatile String cachedMessagePrefix;
+
+    @Override
+    public void reloadConfig() {
+        super.reloadConfig();
+        invalidateRootConfigCaches();
+    }
+
+    private void invalidateRootConfigCaches() {
+        featureSwitchCache.clear();
+        cachedMessagePrefix = null;
+    }
 
 @Override
 public void onLoad() {
@@ -554,9 +570,14 @@ void shutdownStorage() {
     }
 
     public String getMessagePrefix() {
-
+        String cached = cachedMessagePrefix;
+        if (cached != null) {
+            return cached;
+        }
         String configured = getConfig().getString("prefix", "§b[Lengbanlist]§r ");
-        return configured == null ? "" : configured;
+        cached = configured == null ? "" : configured;
+        cachedMessagePrefix = cached;
+        return cached;
     }
 
     /**
@@ -694,7 +715,12 @@ void shutdownStorage() {
     }
 
     public boolean isFeatureSwitchOn(String feature) {
-        return getConfig().getBoolean("features." + feature, true);
+        Boolean cached = featureSwitchCache.get(feature);
+        if (cached == null) {
+            cached = getConfig().getBoolean("features." + feature, true);
+            featureSwitchCache.put(feature, cached);
+        }
+        return cached;
     }
 
     /** Lua 扩展加载器。装载在此处发生，重载与列表也走它——别绕过去直接动 extensions/ 目录。 */

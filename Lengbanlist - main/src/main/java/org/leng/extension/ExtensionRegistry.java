@@ -42,8 +42,8 @@ public final class ExtensionRegistry {
     // 用同步包装保住线程安全，同时保留 LinkedHashMap 的注册顺序。
     private final Map<String, Registration> byId =
             Collections.synchronizedMap(new LinkedHashMap<>());
-    private final Map<String, Registration> byFeature =
-            Collections.synchronizedMap(new LinkedHashMap<>());
+    // 功能键查询在每条聊天/命令的热路径上，换成并发 Map 避免全局锁
+    private final Map<String, Registration> byFeature = new java.util.concurrent.ConcurrentHashMap<>();
 
     /** 注册表发生变化（新增/移除扩展）时回调，用于刷新命令表。 */
     private volatile Runnable onChanged;
