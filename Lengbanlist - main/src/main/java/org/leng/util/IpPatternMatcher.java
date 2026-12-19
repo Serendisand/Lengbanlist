@@ -3,8 +3,6 @@ package org.leng.util;
 import java.net.Inet6Address;
 import java.net.InetAddress;
 import java.net.UnknownHostException;
-import java.util.ArrayList;
-import java.util.List;
 
 public class IpPatternMatcher {
 
@@ -34,22 +32,44 @@ public class IpPatternMatcher {
     }
 
     public static boolean isIpv4(String ip) {
-        if (ip == null || ip.isEmpty()) return false;
-        String[] parts = ip.split("\\.", -1);
-        if (parts.length != 4) return false;
-        for (String part : parts) {
-            // 只接受纯十进制、无符号的写法。Integer.parseInt 会放行 "+1"/"-0"，
-            // 这类输入入库后与运行期 IP 的形态对不上；前导零保留，兼容旧数据。
-            if (part.isEmpty() || part.length() > 3) return false;
-            int num = 0;
-            for (int i = 0; i < part.length(); i++) {
-                char c = part.charAt(i);
-                if (c < '0' || c > '9') return false;
+        return parseIpv4(ip) >= 0;
+    }
+
+    /**
+     * 把点分十进制 IPv4 解析成无符号 32 位值，非法返回 {@code -1}。
+     * 不走 split/substring，热路径上零分配。
+     */
+    public static long parseIpv4(String ip) {
+        if (ip == null) return -1L;
+        return parseIpv4(ip, 0, ip.length());
+    }
+
+    private static long parseIpv4(String ip, int start, int end) {
+        int len = end - start;
+        // 最短 0.0.0.0(7)，最长 255.255.255.255(15)
+        if (len < 7 || len > 15) return -1L;
+        // 只接受纯十进制、无符号的写法。Integer.parseInt 会放行 "+1"/"-0"，
+        // 这类输入入库后与运行期 IP 的形态对不上；前导零保留，兼容旧数据。
+        long result = 0L;
+        int partLen = 0;
+        int num = 0;
+        int parts = 0;
+        for (int i = start; i < end; i++) {
+            char c = ip.charAt(i);
+            if (c == '.') {
+                if (partLen == 0 || parts == 3) return -1L;
+                result = (result << 8) | num;
+                parts++;
+                partLen = 0;
+                num = 0;
+            } else {
+                if (c < '0' || c > '9' || ++partLen > 3) return -1L;
                 num = num * 10 + (c - '0');
+                if (num > 255) return -1L;
             }
-            if (num > 255) return false;
         }
-        return true;
+        if (parts != 3 || partLen == 0) return -1L;
+        return (result << 8) | num;
     }
 
     /** 无斜杠的 IPv6 地址（支持 {@code [::1]} 方括号与 {@code %scope} 后缀）。 */
@@ -75,13 +95,9 @@ public class IpPatternMatcher {
         if (value == null) return false;
         int slash = value.indexOf('/');
         if (slash <= 0 || slash == value.length() - 1) return false;
-        if (!isIpv4(value.substring(0, slash))) return false;
-        try {
-            int prefix = Integer.parseInt(value.substring(slash + 1));
-            return prefix >= 0 && prefix <= 32;
-        } catch (NumberFormatException e) {
-            return false;
-        }
+        if (parseIpv4(value, 0, slash) < 0) return false;
+        int prefix = parsePrefix(value, slash + 1);
+        return prefix >= 0 && prefix <= 32;
     }
 
     public static boolean isIpv6Cidr(String value) {
@@ -104,6 +120,8 @@ public class IpPatternMatcher {
 
     public static boolean isWildcardIp(String value) {
         if (value == null || value.isEmpty()) return false;
+        // 没有 x 一定是普通地址；先拦掉能省掉下面每次 split 的数组分配
+        if (value.indexOf('x') < 0 && value.indexOf('X') < 0) return false;
         String[] parts = value.split("\\.");
         if (parts.length != 4) return false;
         boolean inWildcard = false;
@@ -158,10 +176,14 @@ public class IpPatternMatcher {
     public static String normalizeIpOrCidr(String value) {
         if (value == null) return null;
         String trimmed = value.trim();
-        if (isWildcardIp(trimmed)) {
-            return wildcardToCidr(trimmed);
+        if (trimmed.isEmpty()) return null;
+        // 不含冒号就只可能是 IPv4 / IPv4 CIDR / 通配符，避免每次都去试 IPv6 解析
+        if (trimmed.indexOf(':') < 0) {
+            if (isWildcardIp(trimmed)) {
+                return wildcardToCidr(trimmed);
+            }
+            return parseIpv4(trimmed) >= 0 || isCidr(trimmed) ? trimmed : null;
         }
-        if (isCidr(trimmed) || isIpv4(trimmed)) return trimmed;
         if (isIpv6Cidr(trimmed)) {
             int slash = trimmed.indexOf('/');
             byte[] bytes = parseIpv6Bytes(trimmed.substring(0, slash));
@@ -203,8 +225,12 @@ public class IpPatternMatcher {
 
     /** 两个地址是否相同（IPv4/IPv6 均按规范化形态比较）。 */
     public static boolean sameIp(String first, String second) {
-        if (isIpv4(first) && isIpv4(second)) {
-            return ipToLong(first) == ipToLong(second);
+        long firstV4 = parseIpv4(first);
+        if (firstV4 >= 0) {
+            long secondV4 = parseIpv4(second);
+            if (secondV4 >= 0) {
+                return firstV4 == secondV4;
+            }
         }
         String left = normalizeIpOrCidr(first);
         String right = normalizeIpOrCidr(second);
@@ -289,42 +315,61 @@ public class IpPatternMatcher {
     }
 
     public static long ipToLong(String ip) {
-        String[] parts = ip.split("\\.");
-        long result = 0;
-        for (int i = 0; i < 4; i++) {
-            result = (result << 8) | Long.parseLong(parts[i]);
+        long parsed = parseIpv4(ip);
+        if (parsed < 0) {
+            throw new NumberFormatException("Invalid IPv4 address: " + ip);
         }
-        return result;
+        return parsed;
     }
 
     public static boolean cidrMatches(String ip, String cidr) {
         if (ip == null || cidr == null) return false;
         int slash = cidr.indexOf('/');
         if (slash <= 0 || slash == cidr.length() - 1) return false;
-        String base = cidr.substring(0, slash);
-        int prefix;
-        try {
-            prefix = Integer.parseInt(cidr.substring(slash + 1));
-        } catch (NumberFormatException e) {
-            return false;
-        }
+        int prefix = parsePrefix(cidr, slash + 1);
+        if (prefix < 0) return false;
 
-        if (isIpv4(ip) && isIpv4(base)) {
-            if (prefix < 0 || prefix > 32) return false;
-            long ipLong = ipToLong(ip);
-            long baseLong = ipToLong(base);
+        long ipLong = parseIpv4(ip);
+        long baseLong = parseIpv4(cidr, 0, slash);
+        if (ipLong >= 0 && baseLong >= 0) {
+            if (prefix > 32) return false;
             long mask = prefix == 0 ? 0L : (0xFFFFFFFFL << (32 - prefix)) & 0xFFFFFFFFL;
             return (ipLong & mask) == (baseLong & mask);
         }
 
         byte[] ipBytes = parseIpv6Bytes(ip);
-        byte[] baseBytes = parseIpv6Bytes(base);
+        byte[] baseBytes = parseIpv6Bytes(cidr.substring(0, slash));
         if (ipBytes == null || baseBytes == null) return false;
-        if (prefix < 0 || prefix > 128) return false;
+        if (prefix > 128) return false;
         return prefixMatches(ipBytes, baseBytes, prefix);
     }
 
-    private static boolean prefixMatches(byte[] first, byte[] second, int prefix) {
+    /** 解析 CIDR 斜杠后的前缀数字；非法或溢出返回 {@code -1}。 */
+    private static int parsePrefix(String value, int start) {
+        int end = value.length();
+        if (start >= end) return -1;
+        int i = start;
+        boolean negative = false;
+        char first = value.charAt(i);
+        if (first == '-') {
+            negative = true;
+            i++;
+        } else if (first == '+') {
+            i++;
+        }
+        if (i >= end) return -1;
+        int parsed = 0;
+        for (; i < end; i++) {
+            char c = value.charAt(i);
+            if (c < '0' || c > '9') return -1;
+            parsed = parsed * 10 + (c - '0');
+            // 前缀最多 128，超过这里就不可能合法；截断防溢出
+            if (parsed > 1000) return -1;
+        }
+        return negative ? -parsed : parsed;
+    }
+
+    public static boolean prefixMatches(byte[] first, byte[] second, int prefix) {
         int fullBytes = prefix / 8;
         for (int i = 0; i < fullBytes; i++) {
             if (first[i] != second[i]) return false;
@@ -372,73 +417,139 @@ public class IpPatternMatcher {
         int doubleColon = text.indexOf("::");
         if (doubleColon >= 0 && text.indexOf("::", doubleColon + 1) >= 0) return null;
 
-        String head = doubleColon >= 0 ? text.substring(0, doubleColon) : text;
-        String tail = doubleColon >= 0 ? text.substring(doubleColon + 2) : null;
+        int headEnd = doubleColon >= 0 ? doubleColon : text.length();
         // 点分 IPv4 只能出现在整个地址的末尾，不能出现在 "::" 前面
-        if (doubleColon >= 0 && head.indexOf('.') >= 0) return null;
+        if (doubleColon >= 0 && indexOfDot(text, headEnd) >= 0) return null;
 
-        List<Integer> headGroups = parseIpv6Groups(head);
-        List<Integer> tailGroups = tail == null ? List.of() : parseIpv6Groups(tail);
-        if (headGroups == null || tailGroups == null) return null;
+        int[] head = new int[8];
+        int[] tail = new int[8];
+        int headCount = parseIpv6Groups(text, 0, headEnd, head);
+        if (headCount < 0) return null;
+        int tailCount = 0;
+        if (doubleColon >= 0) {
+            tailCount = parseIpv6Groups(text, doubleColon + 2, text.length(), tail);
+            if (tailCount < 0) return null;
+        }
 
-        int total = headGroups.size() + tailGroups.size();
+        int total = headCount + tailCount;
         if (doubleColon >= 0) {
             if (total >= 8) return null;
         } else if (total != 8) {
             return null;
         }
 
-        int[] groups = new int[8];
+        byte[] bytes = new byte[16];
         int index = 0;
-        for (int group : headGroups) {
-            groups[index++] = group;
+        for (int i = 0; i < headCount; i++) {
+            putGroup(bytes, index++, head[i]);
         }
         index += 8 - total;
-        for (int group : tailGroups) {
-            groups[index++] = group;
-        }
-
-        byte[] bytes = new byte[16];
-        for (int i = 0; i < 8; i++) {
-            bytes[i * 2] = (byte) (groups[i] >> 8);
-            bytes[i * 2 + 1] = (byte) groups[i];
+        for (int i = 0; i < tailCount; i++) {
+            putGroup(bytes, index++, tail[i]);
         }
         return bytes;
     }
 
-    private static List<Integer> parseIpv6Groups(String part) {
-        List<Integer> groups = new ArrayList<>();
-        if (part.isEmpty()) return groups;
-        String[] tokens = part.split(":", -1);
-        for (int i = 0; i < tokens.length; i++) {
-            String token = tokens[i];
-            if (token.isEmpty()) return null;
-            if (token.indexOf('.') >= 0) {
-                if (i != tokens.length - 1) return null;
-                String[] v4 = token.split("\\.", -1);
-                if (v4.length != 4) return null;
-                int[] nums = new int[4];
-                for (int j = 0; j < 4; j++) {
-                    try {
-                        nums[j] = Integer.parseInt(v4[j]);
-                    } catch (NumberFormatException e) {
-                        return null;
-                    }
-                    if (nums[j] < 0 || nums[j] > 255) return null;
+    private static void putGroup(byte[] bytes, int index, int group) {
+        bytes[index * 2] = (byte) (group >> 8);
+        bytes[index * 2 + 1] = (byte) group;
+    }
+
+    private static int indexOfDot(String text, int limit) {
+        for (int i = 0; i < limit; i++) {
+            if (text.charAt(i) == '.') return i;
+        }
+        return -1;
+    }
+
+    /**
+     * 解析 [start, end) 区间内的冒号分隔分组，写入 out。
+     *
+     * @return 写入的分组数；非法输入返回 {@code -1}
+     */
+    private static int parseIpv6Groups(String text, int start, int end, int[] out) {
+        if (start == end) return 0;
+        int count = 0;
+        int i = start;
+        while (true) {
+            int tokenEnd = i;
+            while (tokenEnd < end && text.charAt(tokenEnd) != ':') {
+                tokenEnd++;
+            }
+            if (tokenEnd == i) return -1;
+            if (count >= 8) return -1;
+            boolean dotted = false;
+            for (int j = i; j < tokenEnd; j++) {
+                if (text.charAt(j) == '.') {
+                    dotted = true;
+                    break;
                 }
-                groups.add((nums[0] << 8) | nums[1]);
-                groups.add((nums[2] << 8) | nums[3]);
+            }
+            if (dotted) {
+                // 点分 IPv4 只能作为整个地址的最后一段
+                if (tokenEnd != end) return -1;
+                long parsed = parseDottedIpv4(text, i, tokenEnd);
+                if (parsed < 0) return -1;
+                if (count > 6) return -1;
+                out[count++] = (int) (parsed >>> 16);
+                out[count++] = (int) (parsed & 0xFFFF);
             } else {
-                if (token.length() > 4) return null;
+                if (tokenEnd - i > 4) return -1;
                 int group = 0;
-                for (int j = 0; j < token.length(); j++) {
-                    int digit = Character.digit(token.charAt(j), 16);
-                    if (digit < 0) return null;
+                for (int j = i; j < tokenEnd; j++) {
+                    int digit = Character.digit(text.charAt(j), 16);
+                    if (digit < 0) return -1;
                     group = (group << 4) | digit;
                 }
-                groups.add(group);
+                out[count++] = group;
             }
+            if (tokenEnd >= end) break;
+            i = tokenEnd + 1;
         }
-        return groups;
+        return count;
+    }
+
+    /** 解析区间内的点分十进制 IPv4 为 32 位无符号值，非法返回 {@code -1}。 */
+    private static long parseDottedIpv4(String text, int start, int end) {
+        long value = 0L;
+        int parts = 0;
+        int i = start;
+        while (true) {
+            int partEnd = i;
+            while (partEnd < end && text.charAt(partEnd) != '.') {
+                partEnd++;
+            }
+            int part = parseDecimalPart(text, i, partEnd);
+            if (part < 0) return -1;
+            value = (value << 8) | part;
+            parts++;
+            if (partEnd >= end) break;
+            if (parts == 4) return -1;
+            i = partEnd + 1;
+        }
+        return parts == 4 ? value : -1;
+    }
+
+    /** 与 {@link Integer#parseInt(String)} 对齐的十进制段解析，要求结果落在 0~255。 */
+    private static int parseDecimalPart(String text, int start, int end) {
+        if (start >= end) return -1;
+        int i = start;
+        boolean negative = false;
+        char first = text.charAt(i);
+        if (first == '-' || first == '+') {
+            negative = first == '-';
+            i++;
+            if (i >= end) return -1;
+        }
+        long value = 0L;
+        for (; i < end; i++) {
+            int digit = Character.digit(text.charAt(i), 10);
+            if (digit < 0) return -1;
+            // 原实现用 Integer.parseInt，溢出即非法；这里超过 int 上限同样拒绝
+            value = value * 10 + digit;
+            if (value > Integer.MAX_VALUE) return -1;
+        }
+        if (negative) value = -value;
+        return value >= 0 && value <= 255 ? (int) value : -1;
     }
 }
