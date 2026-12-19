@@ -156,11 +156,12 @@ public class FreezeListener implements Listener {
 
     @EventHandler(ignoreCancelled = true)
     public void onCommand(PlayerCommandPreprocessEvent event) {
-        if (!plugin.getConfig().getBoolean("freeze.block-commands", true)) {
+        Player player = event.getPlayer();
+        // 先判冻结再读配置：没人被冻结时绝大多数命令不碰 YAML
+        if (!frozen(player)) {
             return;
         }
-        Player player = event.getPlayer();
-        if (!frozen(player)) {
+        if (!plugin.getConfig().getBoolean("freeze.block-commands", true)) {
             return;
         }
         if (allowedCommand(event.getMessage())) {
@@ -187,7 +188,14 @@ public class FreezeListener implements Listener {
     }
 
     private boolean frozen(Player player) {
-        return plugin.isFeatureSwitchOn("freeze") && plugin.getFreezeManager().isFrozen(player);
+        if (player == null) {
+            return false;
+        }
+        // 没人被冻结时最常见的路径：不读配置、不拼小写名字，直接放行
+        org.leng.service.FreezeManager freezeManager = plugin.getFreezeManager();
+        return freezeManager.hasAnyFrozen()
+                && plugin.isFeatureSwitchOn("freeze")
+                && freezeManager.isFrozen(player);
     }
 
     private void blocked(Player player, Cancellable event) {

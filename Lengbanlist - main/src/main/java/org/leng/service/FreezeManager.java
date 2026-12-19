@@ -40,6 +40,11 @@ public class FreezeManager {
         reload();
     }
 
+    /** 当前是否有任何冻结记录；给高频事件（如移动）做零开销快速退出。 */
+    public boolean hasAnyFrozen() {
+        return !frozen.isEmpty();
+    }
+
     public boolean isFrozen(Player player) {
         return player != null && lookup(player.getName()) != null;
     }
@@ -53,9 +58,12 @@ public class FreezeManager {
     }
 
     private FreezeEntry lookup(String name) {
+        if (frozen.isEmpty()) {
+            return null;
+        }
         String key = key(name);
         FreezeEntry direct = frozen.get(key);
-        if (direct != null || frozen.isEmpty()) {
+        if (direct != null) {
             return direct;
         }
         long now = System.currentTimeMillis();
