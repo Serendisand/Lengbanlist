@@ -17,6 +17,8 @@ import org.leng.util.TimeFormats;
 import java.util.Arrays;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
+import java.util.TreeSet;
 import java.net.InetSocketAddress;
 import org.leng.util.IpPatternMatcher;
 import org.leng.object.BanIpEntry;
@@ -195,9 +197,20 @@ public final class BanCommands {
             // 原样存进去的 "1.2.x.x" 永远不会命中，封禁等于没封。
             String ip = IpPatternMatcher.normalizeIpOrCidr(args[0]);
             if (ip == null) {
+                if (looksLikeIpSyntax(args[0])) {
+                    MessageUtils.sendMessage(sender, "§c无效的IP地址或不允许封禁此IP");
+                    return false;
+                }
                 ip = resolveLogonIp(args[0]);
                 if (ip == null) {
                     MessageUtils.sendMessage(sender, "§c" + args[0] + " 既不是可用的 IP，也没有查到该玩家的登录 IP。");
+                    return false;
+                }
+                Set<String> shared = playersSharingIp(ip);
+                if (shared.size() > 1) {
+                    MessageUtils.sendMessage(sender, "§cIP " + ip + " 被 " + shared.size()
+                            + " 名玩家共用，疑似 NAT 或代理转发地址，已拒绝按玩家名自动封禁。");
+                    MessageUtils.sendMessage(sender, "§c确认要封禁该地址，请直接执行: /ban-ip " + ip + " <时间/auto> <原因>");
                     return false;
                 }
             }
@@ -256,6 +269,32 @@ public final class BanCommands {
                 }
             }
             return IpPatternMatcher.normalizeIpOrCidr(plugin.getDatabaseManager().getPlayerIp(target));
+        }
+
+        /** 看起来像 IP、CIDR 或通配符写法，但没能通过归一化——属于格式错误而非玩家名。 */
+        static boolean looksLikeIpSyntax(String value) {
+            if (value == null || value.isEmpty()) return false;
+            if (value.indexOf(':') >= 0 || value.indexOf('/') >= 0) return true;
+            return value.matches("(?i)[0-9x]+(?:\\.[0-9x]+)+");
+        }
+
+        /** 连接地址或历史记录里共用同一个 IP 的玩家名；超过 1 个说明是 NAT 或代理出口，不能按玩家名自动封。 */
+        private Set<String> playersSharingIp(String ip) {
+            Set<String> names = new TreeSet<>(String.CASE_INSENSITIVE_ORDER);
+            for (Player online : plugin.getServer().getOnlinePlayers()) {
+                InetSocketAddress address = online.getAddress();
+                if (address != null && address.getAddress() != null
+                        && IpPatternMatcher.sameIp(ip, address.getAddress().getHostAddress())) {
+                    names.add(online.getName());
+                }
+            }
+            List<String> recorded = plugin.getDatabaseManager().getPlayersByIp(ip);
+            if (recorded != null) {
+                for (String name : recorded) {
+                    if (name != null && !name.trim().isEmpty()) names.add(name);
+                }
+            }
+            return names;
         }
 
         @Override

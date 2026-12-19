@@ -102,4 +102,34 @@ class BanIpTargetTest {
         verify(banManager, never()).tryBanIp(any(BanIpEntry.class), eq(false));
         verify(sender).sendMessage(org.mockito.ArgumentMatchers.contains("没有查到该玩家的登录 IP"));
     }
+
+    @Test
+    void banIp_malformedIp_reportsFormatErrorWithoutPlayerLookup() {
+        assertFalse(command.execute(sender, "ban-ip", new String[]{"999.999.999.999", "1d", "chat-ad"}));
+
+        verify(database, never()).getPlayerIp(anyString());
+        verify(banManager, never()).tryBanIp(any(BanIpEntry.class), eq(false));
+        verify(sender).sendMessage(org.mockito.ArgumentMatchers.contains("无效的IP地址"));
+    }
+
+    @Test
+    void banIp_sharedPlayerNameTarget_rejectedAsProxyAddress() {
+        when(server.getPlayerExact(PLAYER)).thenReturn(player);
+        when(player.getAddress()).thenReturn(new InetSocketAddress(IP, 25565));
+        when(database.getPlayersByIp(IP)).thenReturn(java.util.List.of(PLAYER, "OtherPlayer"));
+
+        assertFalse(command.execute(sender, "ban-ip", new String[]{PLAYER, "1d", "chat-ad"}));
+
+        verify(banManager, never()).tryBanIp(any(BanIpEntry.class), eq(false));
+        verify(sender).sendMessage(org.mockito.ArgumentMatchers.contains("共用"));
+    }
+
+    @Test
+    void looksLikeIpSyntax_distinguishesMalformedIpFromPlayerName() {
+        assertTrue(BanCommands.BanIp.looksLikeIpSyntax("999.999.999.999"));
+        assertTrue(BanCommands.BanIp.looksLikeIpSyntax("x.1.2.3"));
+        assertTrue(BanCommands.BanIp.looksLikeIpSyntax("2001:db8::zz"));
+        assertFalse(BanCommands.BanIp.looksLikeIpSyntax(".Steve"));
+        assertFalse(BanCommands.BanIp.looksLikeIpSyntax(PLAYER));
+    }
 }
