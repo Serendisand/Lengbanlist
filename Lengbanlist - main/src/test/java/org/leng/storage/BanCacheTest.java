@@ -176,4 +176,29 @@ class BanCacheTest {
 
         assertEquals("2001:db8:0:0:0:0:0:1", cache.findMatchingIpBan("2001:DB8::1").getIp());
     }
+
+    @Test
+    void findMatchingIpBan_matchesIpv4Cidr() {
+        BanCache cache = ipCacheOf(List.of(ipBan("203.0.113.0/24")));
+
+        assertEquals("203.0.113.0/24", cache.findMatchingIpBan("203.0.113.99").getIp());
+        assertNull(cache.findMatchingIpBan("203.0.114.1"));
+    }
+
+    @Test
+    void findMatchingIpBan_matchesIpv6Cidr() {
+        BanCache cache = ipCacheOf(List.of(ipBan("2001:db8::/32")));
+
+        assertEquals("2001:db8::/32", cache.findMatchingIpBan("2001:db8:1::5").getIp());
+        assertNull(cache.findMatchingIpBan("2001:db9::1"));
+    }
+
+    @Test
+    void findMatchingIpBan_skipsExpiredRules() {
+        BanIpEntry expired = new BanIpEntry("203.0.113.0/24", "staff",
+                System.currentTimeMillis() - 1000L, "过期", false);
+        BanCache cache = ipCacheOf(List.of(expired));
+
+        assertNull(cache.findMatchingIpBan("203.0.113.7"));
+    }
 }

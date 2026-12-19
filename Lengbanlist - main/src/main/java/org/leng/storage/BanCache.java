@@ -43,21 +43,100 @@ final class BanCache {
         final Map<String, BanEntry> bansByUuid;
         final Map<String, BanIpEntry> ipBansByIp;
         final List<BanIpEntry> ipBans;
+        final List<IpRule> ipRules;
         final List<BanEntry> allActiveBans;
 
         Snapshot(Map<String, BanEntry> bansByTarget, Map<String, BanEntry> bansByUuid,
-                 Map<String, BanIpEntry> ipBansByIp, List<BanIpEntry> ipBans, List<BanEntry> allActiveBans) {
+                 Map<String, BanIpEntry> ipBansByIp, List<BanIpEntry> ipBans,
+                 List<IpRule> ipRules, List<BanEntry> allActiveBans) {
             this.bansByTarget = bansByTarget;
             this.bansByUuid = bansByUuid;
             this.ipBansByIp = ipBansByIp;
             this.ipBans = ipBans;
+            this.ipRules = ipRules;
             this.allActiveBans = allActiveBans;
         }
     }
 
+    /**
+     * IP 封禁目标在快照构建时预先解析好的匹配规则，
+     * 避免每次登录检查都重新做字符串解析 / 通配符转换。
+     */
+    private static final class IpRule {
+        private enum Kind { EXACT_V4, EXACT_TEXT, CIDR_V4, CIDR_V6 }
+
+        final BanIpEntry entry;
+        final Kind kind;
+        final long maskedBase;
+        final long mask;
+        final String text;
+        final byte[] v6Base;
+        final int prefix;
+
+        private IpRule(BanIpEntry entry, Kind kind, long maskedBase, long mask,
+                       String text, byte[] v6Base, int prefix) {
+            this.entry = entry;
+            this.kind = kind;
+            this.maskedBase = maskedBase;
+            this.mask = mask;
+            this.text = text;
+            this.v6Base = v6Base;
+            this.prefix = prefix;
+        }
+
+        boolean matches(long inputV4, byte[] inputV6, String normalizedInput) {
+            switch (kind) {
+                case EXACT_V4:
+                    return inputV4 >= 0 && inputV4 == maskedBase;
+                case CIDR_V4:
+                    return inputV4 >= 0 && (inputV4 & mask) == maskedBase;
+                case EXACT_TEXT:
+                    return normalizedInput != null && normalizedInput.equalsIgnoreCase(text);
+                case CIDR_V6:
+                    return inputV6 != null && IpPatternMatcher.prefixMatches(inputV6, v6Base, prefix);
+                default:
+                    return false;
+            }
+        }
+    }
+
+    private static IpRule compileRule(BanIpEntry entry) {
+        String normalized = IpPatternMatcher.normalizeIpOrCidr(entry.getIp());
+        if (normalized == null) {
+            // 规范化不了的旧数据原本也匹配不上任何地址，直接跳过
+            return null;
+        }
+        int slash = normalized.indexOf('/');
+        if (slash > 0) {
+            String base = normalized.substring(0, slash);
+            int prefix;
+            try {
+                prefix = Integer.parseInt(normalized.substring(slash + 1));
+            } catch (NumberFormatException e) {
+                return null;
+            }
+            long baseV4 = IpPatternMatcher.parseIpv4(base);
+            if (baseV4 >= 0) {
+                if (prefix < 0 || prefix > 32) return null;
+                long mask = prefix == 0 ? 0L : (0xFFFFFFFFL << (32 - prefix)) & 0xFFFFFFFFL;
+                return new IpRule(entry, IpRule.Kind.CIDR_V4, baseV4 & mask, mask, null, null, prefix);
+            }
+            byte[] baseV6 = IpPatternMatcher.parseIpv6Bytes(base);
+            if (baseV6 != null && prefix >= 0 && prefix <= 128) {
+                return new IpRule(entry, IpRule.Kind.CIDR_V6, 0L, 0L, null, baseV6, prefix);
+            }
+            return null;
+        }
+        long v4 = IpPatternMatcher.parseIpv4(normalized);
+        if (v4 >= 0) {
+            return new IpRule(entry, IpRule.Kind.EXACT_V4, v4, 0L, null, null, 0);
+        }
+        return new IpRule(entry, IpRule.Kind.EXACT_TEXT, 0L, 0L, normalized, null, 0);
+    }
+
     private static final Snapshot EMPTY = new Snapshot(
             Collections.emptyMap(), Collections.emptyMap(), Collections.emptyMap(),
-            Collections.emptyList(), Collections.emptyList());
+            Collections.emptyList(), Collections.emptyList(), Collections.emptyList());
 
     private static final Comparator<BanEntry> BY_TARGET =
             Comparator.comparing(BanEntry::getTarget, String.CASE_INSENSITIVE_ORDER);
@@ -152,14 +231,19 @@ final class BanCache {
         }
 
         Map<String, BanIpEntry> byIp = new HashMap<>(Math.max(16, ipBans.size() * 2));
+        List<IpRule> rules = new ArrayList<>(ipBans.size());
         for (BanIpEntry ban : ipBans) {
             BanIpEntry existing = byIp.get(ban.getIp());
             if (existing == null || ban.getExpiresAtMillis() > existing.getExpiresAtMillis()) {
                 byIp.put(ban.getIp(), ban);
             }
+            IpRule rule = compileRule(ban);
+            if (rule != null) {
+                rules.add(rule);
+            }
         }
 
-        return new Snapshot(byTarget, byUuid, byIp, new ArrayList<>(ipBans), allBans);
+        return new Snapshot(byTarget, byUuid, byIp, new ArrayList<>(ipBans), rules, allBans);
     }
 
     private static String normalize(String target) {
@@ -256,21 +340,15 @@ final class BanCache {
         if (exact != null && exact.getExpiresAtMillis() > now) {
             return exact;
         }
-        for (BanIpEntry ban : snapshot.ipBans) {
-            if (ban.getExpiresAtMillis() <= now) {
+        // 输入地址只解析一次，后面所有规则都是纯数值 / 字节比较
+        long inputV4 = IpPatternMatcher.parseIpv4(ip);
+        byte[] inputV6 = inputV4 < 0 ? IpPatternMatcher.parseIpv6Bytes(ip) : null;
+        for (IpRule rule : snapshot.ipRules) {
+            if (rule.entry.getExpiresAtMillis() <= now) {
                 continue;
             }
-            String stored = ban.getIp();
-            // 兼容旧版本以 203.0.113.x 形式入库的通配符记录。
-            if (IpPatternMatcher.isWildcardIp(stored)) {
-                String asCidr = IpPatternMatcher.wildcardToCidr(stored);
-                if (asCidr != null && IpPatternMatcher.cidrMatches(ip, asCidr)) {
-                    return ban;
-                }
-                continue;
-            }
-            if (IpPatternMatcher.cidrMatches(ip, stored) || IpPatternMatcher.sameIp(ip, stored)) {
-                return ban;
+            if (rule.matches(inputV4, inputV6, ip)) {
+                return rule.entry;
             }
         }
         return null;
