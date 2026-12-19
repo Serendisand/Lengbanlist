@@ -38,14 +38,14 @@ public class ExpiryReminderJob implements Runnable {
             long endTime = ban.getExpiresAtMillis();
             if (isDue(now, endTime, leadTime) && claim("封禁", ban.getTarget(), endTime)) {
                 messages.add(model.getExpiryReminder(english ? "ban" : "封禁", ban.getTarget(),
-                        TimeFormats.formatDuration(endTime - now, english)));
+                        formatRemaining(now, endTime, english)));
             }
         }
         for (MuteEntry mute : plugin.getDatabaseManager().getMutesExpiringBetween(now, deadline)) {
             long endTime = mute.getExpiresAtMillis();
             if (isDue(now, endTime, leadTime) && claim("禁言", mute.getTarget(), endTime)) {
                 messages.add(model.getExpiryReminder(english ? "mute" : "禁言", mute.getTarget(),
-                        TimeFormats.formatDuration(endTime - now, english)));
+                        formatRemaining(now, endTime, english)));
             }
         }
         if (messages.isEmpty()) {
@@ -64,6 +64,11 @@ public class ExpiryReminderJob implements Runnable {
 
     static boolean isDue(long now, long endTime, long leadTime) {
         return endTime != Long.MAX_VALUE && endTime > now && endTime - now <= leadTime;
+    }
+
+    /** 不足 1 秒按 1 秒显示，避免出现「0秒」这种别扭文案。 */
+    static String formatRemaining(long now, long endTime, boolean english) {
+        return TimeFormats.formatDuration(Math.max(endTime - now, 1000L), english);
     }
 
     private boolean claim(String kind, String target, long endTime) {

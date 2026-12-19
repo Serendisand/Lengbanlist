@@ -16,6 +16,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.util.List;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -60,6 +61,12 @@ class ExpiryReminderJobTest {
     @Test
     void isDue_permanentBan_returnsFalse() {
         assertFalse(ExpiryReminderJob.isDue(NOW, Long.MAX_VALUE, LEAD));
+    }
+
+    @Test
+    void formatRemaining_lessThanOneSecond_showsOneSecond() {
+        assertEquals("1秒", ExpiryReminderJob.formatRemaining(NOW, NOW + 500L, false));
+        assertEquals("1 second", ExpiryReminderJob.formatRemaining(NOW, NOW + 500L, true));
     }
 
     @Test
