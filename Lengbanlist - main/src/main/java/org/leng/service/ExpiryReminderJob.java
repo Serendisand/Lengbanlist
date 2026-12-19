@@ -34,14 +34,14 @@ public class ExpiryReminderJob implements Runnable {
         List<String> messages = new ArrayList<>();
 
         long deadline = now + leadTime;
-        for (BanEntry ban : plugin.getDatabaseManager().getBansExpiringBefore(deadline)) {
+        for (BanEntry ban : plugin.getDatabaseManager().getBansExpiringBetween(now, deadline)) {
             long endTime = ban.getExpiresAtMillis();
             if (isDue(now, endTime, leadTime) && claim("封禁", ban.getTarget(), endTime)) {
                 messages.add(model.getExpiryReminder(english ? "ban" : "封禁", ban.getTarget(),
                         TimeFormats.formatDuration(endTime - now, english)));
             }
         }
-        for (MuteEntry mute : plugin.getDatabaseManager().getMutesExpiringBefore(deadline)) {
+        for (MuteEntry mute : plugin.getDatabaseManager().getMutesExpiringBetween(now, deadline)) {
             long endTime = mute.getExpiresAtMillis();
             if (isDue(now, endTime, leadTime) && claim("禁言", mute.getTarget(), endTime)) {
                 messages.add(model.getExpiryReminder(english ? "mute" : "禁言", mute.getTarget(),

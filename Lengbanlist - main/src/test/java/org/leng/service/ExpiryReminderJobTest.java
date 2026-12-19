@@ -113,7 +113,7 @@ class ExpiryReminderJobTest {
         when(config.getInt("expiry-reminder.lead-time", 600)).thenReturn(600);
         when(plugin.getConfig()).thenReturn(config);
         when(plugin.getDatabaseManager()).thenReturn(database);
-        when(database.getBansExpiringBefore(anyLong())).thenReturn(bans);
-        when(database.getMutesExpiringBefore(anyLong())).thenReturn(List.of());
+        when(database.getBansExpiringBetween(anyLong(), anyLong())).thenReturn(bans);
+        when(database.getMutesExpiringBetween(anyLong(), anyLong())).thenReturn(List.of());
     }
 }
