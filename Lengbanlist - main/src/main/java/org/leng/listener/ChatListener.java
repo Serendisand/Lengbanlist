@@ -28,7 +28,6 @@ public class ChatListener implements Listener {
     private final Map<String, Integer> badWordCount = new ConcurrentHashMap<>();
     private final Map<String, PendingChat> pendingChats = new ConcurrentHashMap<>();
     private final AtomicLong pendingChatSequence = new AtomicLong();
-    private static final Pattern MEOW_REPEAT = Pattern.compile(".*喵.*喵.*");
 
     private record PendingChat(String id, String message, long at) {}
 
@@ -97,13 +96,16 @@ public class ChatListener implements Listener {
         boolean containsBadWord = false;
         if (badWordPattern != null) {
             Matcher matcher = badWordPattern.matcher(message);
-            StringBuilder replaced = new StringBuilder(message.length());
+            StringBuilder replaced = null;
             while (matcher.find()) {
                 containsBadWord = true;
+                if (replaced == null) {
+                    replaced = new StringBuilder(message.length());
+                }
                 matcher.appendReplacement(replaced,
                         Matcher.quoteReplacement("喵".repeat(matcher.group().length())));
             }
-            if (containsBadWord) {
+            if (replaced != null) {
                 matcher.appendTail(replaced);
                 message = replaced.toString();
             }
@@ -147,7 +149,7 @@ public class ChatListener implements Listener {
             });
         }
 
-        if (!containsBadWord && MEOW_REPEAT.matcher(message).find()) {
+        if (!containsBadWord && hasRepeatedMeow(message)) {
             String pendingId = rememberPendingChat(player.getName(), message);
             ServerScheduler.runTask(plugin, () -> {
                 for (Player admin : Bukkit.getOnlinePlayers()) {
@@ -164,6 +166,25 @@ public class ChatListener implements Listener {
         }
 
         event.setMessage(message);
+    }
+
+    /** 等价于原来的 {@code .*喵.*喵.*}：同一行内出现至少两次“喵”，不用启动正则引擎。 */
+    private static boolean hasRepeatedMeow(String message) {
+        boolean seen = false;
+        for (int i = 0, len = message.length(); i < len; i++) {
+            char c = message.charAt(i);
+            if (c == '\n' || c == '\r' || c == 0x85 || c == 0x2028 || c == 0x2029) {
+                seen = false;
+                continue;
+            }
+            if (c == '喵') {
+                if (seen) {
+                    return true;
+                }
+                seen = true;
+            }
+        }
+        return false;
     }
 
     /**
