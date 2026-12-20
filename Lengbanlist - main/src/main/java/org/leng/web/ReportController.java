@@ -29,7 +29,8 @@ public class ReportController extends WebController {
             handleOptions(exchange);
             return;
         }
-        if (!requireAuth(exchange) || !requireFeature(exchange, "admin")) return;
+        if (!requireAuth(exchange) || !requireFeature(exchange, "admin")
+                || !requireFeature(exchange, "report")) return;
 
         List<ReportEntry> reports = plugin.getReportManager().getPendingReports();
         JsonArray arr = new JsonArray();
@@ -58,7 +59,8 @@ public class ReportController extends WebController {
             WebResponse.sendError(exchange, 405, "仅支持 POST");
             return;
         }
-        if (!requireAuth(exchange) || !requireFeature(exchange, "admin")) return;
+        if (!requireAuth(exchange) || !requireFeature(exchange, "admin")
+                || !requireFeature(exchange, "report")) return;
 
         try {
             JsonObject json = JsonParser.parseString(WebResponse.readBody(exchange)).getAsJsonObject();
