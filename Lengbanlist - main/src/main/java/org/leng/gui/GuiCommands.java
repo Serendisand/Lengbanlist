@@ -494,14 +494,24 @@ public final class GuiCommands {
             if (!event.getView().getTitle().equals("§bLengbanlist")) {
                 return;
             }
+            event.setCancelled(true);
+            if (!(event.getWhoClicked() instanceof Player)) {
+                return;
+            }
             Player player = (Player) event.getWhoClicked();
             GuiSessionStore gui = plugin.getGuiSessionStore();
             String view = gui.getView(player.getUniqueId());
             if (view == null || !view.startsWith("alts:")) {
                 return;
             }
-            event.setCancelled(true);
             handleClick(player, event.getSlot(), event.getView().getTopInventory(), view);
+        }
+
+        @EventHandler
+        public void onInventoryDrag(InventoryDragEvent event) {
+            if (event.getView().getTitle().equals("§bLengbanlist")) {
+                event.setCancelled(true);
+            }
         }
 
         public void handleClick(Player player, int slot, Inventory inventory, String view) {
