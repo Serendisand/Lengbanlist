@@ -47,6 +47,11 @@ public class WarnManager {
         if (player == null || player.isBlank()) {
             return false;
         }
+        // IP / CIDR / 通配符目标统一成入库形态，命令、Web、GUI 走同一套写法
+        String normalizedTarget = IpPatternMatcher.normalizeIpOrCidr(player);
+        if (normalizedTarget != null) {
+            player = normalizedTarget;
+        }
         String safeStaff = staff == null || staff.isBlank() ? "System" : staff;
         String safeReason = reason == null ? "" : reason;
         WarnEntry entry = new WarnEntry(player, safeStaff, System.currentTimeMillis(), safeReason);
