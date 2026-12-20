@@ -31,7 +31,7 @@ import java.util.Set;
 @SuppressWarnings("SqlResolve")
 public class DatabaseManager {
 
-    private static final String ZERO_HASH = "0000000000000000000000000000000000000000000000000000000000000000";
+    public static final String ZERO_HASH = "0000000000000000000000000000000000000000000000000000000000000000";
 
     private static final String AUDIT_TAIL_KEY = "audit.tail";
 

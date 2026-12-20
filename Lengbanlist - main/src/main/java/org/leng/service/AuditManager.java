@@ -144,17 +144,21 @@ public class AuditManager {
                         break;
                     }
                     for (AuditEntry row : rows) {
-                        if (prevRow != null) {
-                            String expected = DatabaseManager.hashRow(prevRow.getPrevHash(), prevRow.getTimestamp(), prevRow.getActor(), prevRow.getAction(), prevRow.getTarget(), prevRow.getReason(), prevRow.isSuccess());
-                            if (!row.getPrevHash().equals(expected)) {
-                                intact = false;
-                                brokenId = String.valueOf(row.getId());
-                                brokenTimestamp = row.getTimestamp();
-                                brokenActor = row.getActor();
-                                brokenExpected = expected;
-                                brokenActual = row.getPrevHash();
-                                break;
-                            }
+                        String expected;
+                        if (prevRow == null) {
+                            // 首行必须指向创世哈希，防止有人改掉/删掉链表头
+                            expected = DatabaseManager.ZERO_HASH;
+                        } else {
+                            expected = DatabaseManager.hashRow(prevRow.getPrevHash(), prevRow.getTimestamp(), prevRow.getActor(), prevRow.getAction(), prevRow.getTarget(), prevRow.getReason(), prevRow.isSuccess());
+                        }
+                        if (!row.getPrevHash().equals(expected)) {
+                            intact = false;
+                            brokenId = String.valueOf(row.getId());
+                            brokenTimestamp = row.getTimestamp();
+                            brokenActor = row.getActor();
+                            brokenExpected = expected;
+                            brokenActual = row.getPrevHash();
+                            break;
                         }
                         prevRow = row;
                         total++;
