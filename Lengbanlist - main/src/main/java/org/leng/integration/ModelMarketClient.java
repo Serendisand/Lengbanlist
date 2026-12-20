@@ -357,6 +357,9 @@ public class ModelMarketClient implements AutoCloseable {
     private static final String META_COMMENT = "# 以下元数据由 Lengbanlist 自动维护（pinned=锁定,version=云端版本）";
 
     private String readMetaValue(String id, String prefix) {
+        if (!isValidModelId(id)) {
+            return "";
+        }
         Path f = modelFile(id);
         if (!Files.exists(f)) {
             return "";
@@ -373,6 +376,9 @@ public class ModelMarketClient implements AutoCloseable {
     }
 
     private boolean setMetaValue(String id, String prefix, String value) {
+        if (!isValidModelId(id)) {
+            return false;
+        }
         Path f = modelFile(id);
         if (!Files.exists(f)) {
             return false;
@@ -414,6 +420,9 @@ public class ModelMarketClient implements AutoCloseable {
     }
 
     public boolean unpin(String id) {
+        if (!isValidModelId(id)) {
+            return false;
+        }
         Path f = modelFile(id);
         if (!Files.exists(f)) {
             return true;
@@ -422,7 +431,7 @@ public class ModelMarketClient implements AutoCloseable {
     }
 
     public boolean isInstalled(String id) {
-        return Files.exists(modelFile(id));
+        return isValidModelId(id) && Files.exists(modelFile(id));
     }
 
     public Optional<ModelInfo> findInIndex(String id) {
