@@ -9,6 +9,7 @@ public class RateLimiter {
 
     public static final int DEFAULT_MAX_REQUESTS = 60;
     public static final long DEFAULT_WINDOW_MS = 60_000L;
+    private static final int MAX_TRACKED_IPS = 8192;
 
     private final ConcurrentHashMap<String, AtomicLongArray> requests = new ConcurrentHashMap<>();
     private final AtomicInteger maxRequests = new AtomicInteger(DEFAULT_MAX_REQUESTS);
@@ -16,6 +17,8 @@ public class RateLimiter {
 
     public boolean isRateLimited(String ip) {
         if (requests.size() > 1024) cleanup();
+        // 极端情况下被大量不同 IP 刷接口时，宁可丢弃计数也不能让内存无限涨
+        if (requests.size() > MAX_TRACKED_IPS) requests.clear();
         long now = System.currentTimeMillis();
         long window = windowMs.get();
         AtomicLongArray window0 = requests.compute(ip, (key, val) -> {
