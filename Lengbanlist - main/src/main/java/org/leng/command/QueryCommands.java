@@ -418,7 +418,7 @@ public final class QueryCommands {
         @Override
         public boolean onCommand(CommandSender sender, Command command, String label, String[] args) {
             if (!sender.hasPermission("lengbanlist.getip")) {
-                sender.sendMessage(plugin.getMessagePrefix() + "§c你没有权限使用该命令！");
+                MessageUtils.sendMessage(sender, plugin.getMessagePrefix() + "§c你没有权限使用该命令！");
                 return true;
             }
 
@@ -427,12 +427,12 @@ public final class QueryCommands {
                     Player player = (Player) sender;
                     java.net.InetSocketAddress addr = player.getAddress();
                     if (addr == null || addr.getAddress() == null) {
-                        sender.sendMessage(plugin.getMessagePrefix() + "§c无法获取你的地址");
+                        MessageUtils.sendMessage(sender, plugin.getMessagePrefix() + "§c无法获取你的地址");
                         return true;
                     }
                     showIpLocation(player, addr.getAddress().getHostAddress(), "你");
                 } else {
-                    sender.sendMessage(plugin.getMessagePrefix() + "§c请指定一个玩家名称，例如: /lban getip <玩家名称>");
+                    MessageUtils.sendMessage(sender, plugin.getMessagePrefix() + "§c请指定一个玩家名称，例如: /lban getip <玩家名称>");
                 }
             } else {
 
@@ -440,14 +440,14 @@ public final class QueryCommands {
                 if (targetPlayer != null) {
                     java.net.InetSocketAddress addr = targetPlayer.getAddress();
                     if (addr == null || addr.getAddress() == null) {
-                        sender.sendMessage(plugin.getMessagePrefix() + "§c该玩家没有可用地址");
+                        MessageUtils.sendMessage(sender, plugin.getMessagePrefix() + "§c该玩家没有可用地址");
                         return true;
                     }
                     showIpLocation(sender, addr.getAddress().getHostAddress(), "玩家 " + targetPlayer.getName());
                 } else {
                     String cachedIp = PlayerIpHistoryService.getPlayerIp(args[0]);
                     if (cachedIp == null) {
-                        sender.sendMessage(plugin.getMessagePrefix() + "§c未找到玩家：" + args[0]);
+                        MessageUtils.sendMessage(sender, plugin.getMessagePrefix() + "§c未找到玩家：" + args[0]);
                         return true;
                     }
                     showIpLocation(sender, cachedIp, "玩家 " + args[0]);
@@ -458,14 +458,14 @@ public final class QueryCommands {
 
         private void showIpLocation(CommandSender sender, String ip, String who) {
             if (isLocalIp(ip)) {
-                sender.sendMessage(plugin.getMessagePrefix() + "§e" + who + " 的 IP 为 " + ip + "（本地/局域网地址，无法查询地理位置）");
+                MessageUtils.sendMessage(sender, plugin.getMessagePrefix() + "§e" + who + " 的 IP 为 " + ip + "（本地/局域网地址，无法查询地理位置）");
                 return;
             }
             getPlayerLocationAsync(ip, sender, location -> {
                 if (location != null) {
-                    sender.sendMessage(plugin.getMessagePrefix() + "§a" + who + " 的 IP 地理位置为：§e" + location);
+                    MessageUtils.sendMessage(sender, plugin.getMessagePrefix() + "§a" + who + " 的 IP 地理位置为：§e" + location);
                 } else {
-                    sender.sendMessage(plugin.getMessagePrefix() + "§c无法获取 " + who + " 的 IP 地理位置信息！");
+                    MessageUtils.sendMessage(sender, plugin.getMessagePrefix() + "§c无法获取 " + who + " 的 IP 地理位置信息！");
                 }
             });
         }
@@ -514,7 +514,7 @@ public final class QueryCommands {
             infoMessage.append("§7当前服务端核心：§b").append(serverCore).append("\n");
             infoMessage.append("§7当前内存占用：§b").append(usedMemory / (1024 * 1024)).append("MB / ").append(totalMemory / (1024 * 1024)).append("MB\n");
             infoMessage.append("§7当前在线玩家：§b").append(onlinePlayers).append("\n");
-            infoMessage.append("§7当前CPU占用：§b").append(String.format("%.2f", cpuLoad)).append("%\n");
+            infoMessage.append("§7当前CPU占用：§b").append(String.format(java.util.Locale.ROOT, "%.2f", cpuLoad)).append("%\n");
             String serverName = plugin.getServerName();
             infoMessage.append("§7本服标识：§b").append(serverName.isEmpty() ? "未设置" : serverName)
                     .append(" §7| §b存储：").append(plugin.getDatabaseManager().getDatabaseProductName()).append("\n");
