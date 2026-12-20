@@ -53,8 +53,9 @@ public class FreezeListener implements Listener {
         Player player = event.getPlayer();
         // 冻结缓存未命中时会查身份层（数据库），放到异步线程；
         // notify() 自己会切回玩家的调度器。
+        String playerName = player.getName();
         ServerScheduler.runAsync(plugin, () -> {
-            FreezeEntry entry = plugin.getFreezeManager().get(player);
+            FreezeEntry entry = plugin.getFreezeManager().getByName(playerName);
             if (entry != null) {
                 plugin.getFreezeManager().notify(player, entry.reason());
             }
