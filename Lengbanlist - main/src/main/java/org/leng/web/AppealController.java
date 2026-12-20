@@ -111,16 +111,7 @@ public class AppealController extends WebController {
             WebResponse.sendError(exchange, 403, "该服务器未开放网页申诉");
             return;
         }
-        String query = exchange.getRequestURI().getQuery();
-        String ticket = "";
-        if (query != null) {
-            for (String part : query.split("&")) {
-                if (part.startsWith("ticket=")) {
-                    ticket = java.net.URLDecoder.decode(part.substring("ticket=".length()), java.nio.charset.StandardCharsets.UTF_8);
-                    break;
-                }
-            }
-        }
+        String ticket = queryParam(exchange, "ticket");
         AppealEntry entry = appeals.findByTicket(ticket);
         JsonObject out = new JsonObject();
         if (entry == null) {
@@ -152,16 +143,7 @@ public class AppealController extends WebController {
         if (!requireFeature(exchange, "appeal")) {
             return;
         }
-        String status = "";
-        String query = exchange.getRequestURI().getQuery();
-        if (query != null) {
-            for (String part : query.split("&")) {
-                if (part.startsWith("status=")) {
-                    status = java.net.URLDecoder.decode(part.substring("status=".length()), java.nio.charset.StandardCharsets.UTF_8);
-                    break;
-                }
-            }
-        }
+        String status = queryParam(exchange, "status");
         List<AppealEntry> appeals = plugin.getAppealManager().list(status, 200);
         JsonArray arr = new JsonArray();
         for (AppealEntry entry : appeals) {
@@ -244,5 +226,25 @@ public class AppealController extends WebController {
     private String webOperator() {
         String username = plugin.getConfig().getString("web.admin-username", "admin");
         return username == null || username.trim().isEmpty() ? "Web面板" : username.trim();
+    }
+
+    /** 解析单个查询参数；非法百分号编码按空值处理，别让畸形请求打成 500。 */
+    private static String queryParam(HttpExchange exchange, String key) {
+        String query = exchange.getRequestURI().getQuery();
+        if (query == null) {
+            return "";
+        }
+        String prefix = key + "=";
+        for (String part : query.split("&")) {
+            if (part.startsWith(prefix)) {
+                try {
+                    return java.net.URLDecoder.decode(part.substring(prefix.length()),
+                            java.nio.charset.StandardCharsets.UTF_8);
+                } catch (IllegalArgumentException e) {
+                    return "";
+                }
+            }
+        }
+        return "";
     }
 }
