@@ -66,6 +66,28 @@ warn-escalation:
 - 举报管理界面的“处罚举报人”可以暂时禁用其举报功能（1h/1d/7d/30d）或直接封禁；禁用记录存数据库，重启不丢。
 - 举报提交冷却仍是 `report-cooldown-seconds`；另有 `report-rate-limit`（窗口内最多几条）防止刷举报。
 
+## Web 面板（config.yml 的 `web` 段）
+
+```yaml
+web:
+  enabled: false                # 是否启用 Web 管理面板
+  host: "127.0.0.1"             # 监听地址（127.0.0.1 仅本机，0.0.0.0 允许远程）
+  port: 8080
+  jwt-secret: "change-this-to-a-random-secret-key"  # 请改为随机字符串
+  admin-username: "admin"
+  admin-password: "lban123"     # 请及时修改
+  operator-weight: 2147483647   # 操作者权重（免疫比较）
+  allowed-origins: []           # CORS 白名单，留空不放开跨域
+  rate-limit:                   # 全局限流：所有 /api 接口共用一份按 IP 的计数
+    max-requests: 120           # 窗口内允许的请求数（<=0 表示不修改默认值）
+    window-seconds: 60          # 统计窗口（秒）
+  login-protection:             # 登录失败锁定，防暴力破解
+    enabled: true
+    max-failures: 5             # 连续失败多少次后锁定
+    window-seconds: 300         # 失败计数窗口（秒）
+    lockout-seconds: 300        # 锁定时长（秒），锁定期间返回 429
+```
+
 ## 封禁提示与更新提示
 
 两者都**没有独立配置文件**，文案由模型文件提供，开关在 `config.yml`：

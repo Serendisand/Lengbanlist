@@ -13,6 +13,7 @@
 | `/lban unfreeze <玩家/all>` | 解除冻结 | - |
 | `/lban reload` | 重载配置 | - |
 | `/lban info` | 查看插件信息 | - |
+| `/lban status` | 查看数据库、Web、跨服同步、扩展与内存状态（权限 `lengbanlist.info`） | - |
 
 ## ⚔️ 封禁管理
 | 命令 | 功能 | 别名 |
