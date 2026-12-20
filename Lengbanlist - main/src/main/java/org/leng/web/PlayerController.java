@@ -160,7 +160,12 @@ public class PlayerController extends WebController {
                     outcome.set("403");
                     return;
                 }
-                player.kickPlayer(finalReason);
+                // Folia 下踢人必须在玩家所在的区域线程执行；这里已在全局调度线程上。
+                org.leng.util.ServerScheduler.runTask(plugin, player, () -> {
+                    if (player.isOnline()) {
+                        player.kickPlayer(finalReason);
+                    }
+                });
                 plugin.getAuditManager().log("踢出", finalStaff, target, reason);
             });
             if (!completed) return;
