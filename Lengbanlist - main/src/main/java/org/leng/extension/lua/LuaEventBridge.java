@@ -14,11 +14,11 @@ import org.luaj.vm2.LuaValue;
 import org.luaj.vm2.Varargs;
 import org.luaj.vm2.lib.VarArgFunction;
 
-import java.util.ArrayList;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.function.Consumer;
 
 /**
@@ -45,8 +45,9 @@ final class LuaEventBridge implements Listener {
     private static final Set<String> ASYNC_EVENTS = Set.of("player_chat", "async_player_chat", "player_pre_login");
 
     private final LuaExtension owner;
-    private final Map<String, List<LuaValue>> handlers = new LinkedHashMap<>();
-    private boolean registered;
+    // Folia 下不同区域的玩家事件可能并发进来，停用清理也会同时发生；用并发容器避免边遍历边清空
+    private final Map<String, List<LuaValue>> handlers = new ConcurrentHashMap<>();
+    private volatile boolean registered;
 
     LuaEventBridge(LuaExtension owner) {
         this.owner = owner;
@@ -64,18 +65,23 @@ final class LuaEventBridge implements Listener {
         if (!SUPPORTED.contains(name)) {
             throw new LuaError("不支持的事件 " + name + "，可用：" + String.join("、", SUPPORTED));
         }
-        handlers.computeIfAbsent(name, key -> new ArrayList<>()).add(handler);
+        handlers.computeIfAbsent(name, key -> new CopyOnWriteArrayList<>()).add(handler);
         if (!registered) {
-            owner.plugin().getServer().getPluginManager().registerEvents(this, owner.plugin());
-            registered = true;
+            synchronized (this) {
+                if (!registered) {
+                    owner.plugin().getServer().getPluginManager().registerEvents(this, owner.plugin());
+                    registered = true;
+                }
+            }
         }
     }
 
     /** 扩展停用时整体摘下；脚本里的句柄随之作废。 */
     void unregister() {
-        if (registered) {
+        boolean wasRegistered = registered;
+        registered = false;
+        if (wasRegistered) {
             HandlerList.unregisterAll(this);
-            registered = false;
         }
         handlers.clear();
     }
