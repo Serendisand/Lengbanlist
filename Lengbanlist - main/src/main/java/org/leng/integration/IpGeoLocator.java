@@ -14,20 +14,36 @@ public final class IpGeoLocator {
     private static final String USER_AGENT = "Lengbanlist-IPLoc/1.0";
     private static final int TIMEOUT_MS = 3000;
 
+    /** 同进程内复用同一个 HTTP 客户端：每次 /getip 都新建会留下一串 HttpClient 选择器线程。 */
+    private static volatile HttpDownloader sharedDownloads;
+
     private final Lengbanlist plugin;
 
     public IpGeoLocator(Lengbanlist plugin) {
         this.plugin = plugin;
     }
 
+    private static HttpDownloader sharedDownloads() {
+        HttpDownloader local = sharedDownloads;
+        if (local == null) {
+            synchronized (IpGeoLocator.class) {
+                if (sharedDownloads == null) {
+                    sharedDownloads = new HttpDownloader(
+                            new DownloadOptions(TIMEOUT_MS, TIMEOUT_MS, USER_AGENT, true));
+                }
+                local = sharedDownloads;
+            }
+        }
+        return local;
+    }
+
     public String lookup(String ip) {
-        if (ip == null || ip.isEmpty()) {
+        if (ip == null || ip.isEmpty() || !org.leng.util.IpPatternMatcher.isIp(ip)) {
             return null;
         }
         String url = String.format(API_URL, ip);
-        try (HttpDownloader downloads = new HttpDownloader(
-                new DownloadOptions(TIMEOUT_MS, TIMEOUT_MS, USER_AGENT, true))) {
-            String response = downloads.get(url, "*/*");
+        try {
+            String response = sharedDownloads().get(url, "*/*");
             JsonObject obj = JsonParser.parseString(response).getAsJsonObject();
             if (!"success".equals(safeGetString(obj, "status"))) {
                 plugin.getLogger().warning("[IpGeoLocator] IP API 请求失败: " + safeGetString(obj, "message"));
@@ -42,6 +58,9 @@ public final class IpGeoLocator {
             if (e instanceof InterruptedException) {
                 Thread.currentThread().interrupt();
             }
+            return null;
+        } catch (RuntimeException e) {
+            org.leng.util.ErrorReporter.record(plugin, "[IpGeoLocator] 查询解析失败: " + ip, e);
             return null;
         }
     }
