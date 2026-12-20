@@ -27,6 +27,14 @@ public class ExpiryReminderJob implements Runnable {
 
     @Override
     public void run() {
+        try {
+            runOnce();
+        } catch (Throwable t) {
+            org.leng.util.ErrorReporter.record(plugin, "封禁到期提醒任务执行失败", t);
+        }
+    }
+
+    private void runOnce() {
         long now = System.currentTimeMillis();
         long leadTime = plugin.getConfig().getInt("expiry-reminder.lead-time", 600) * 1000L;
         Model model = ModelManager.getCurrentModel();
