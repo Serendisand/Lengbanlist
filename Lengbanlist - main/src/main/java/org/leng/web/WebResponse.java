@@ -18,6 +18,9 @@ public final class WebResponse {
         try {
             byte[] bytes = json.getBytes(StandardCharsets.UTF_8);
             exchange.getResponseHeaders().set("Content-Type", "application/json; charset=UTF-8");
+            exchange.getResponseHeaders().set("X-Content-Type-Options", "nosniff");
+            // 接口返回的都是管理数据或令牌，别让浏览器/代理缓存下来
+            exchange.getResponseHeaders().set("Cache-Control", "no-store");
             exchange.sendResponseHeaders(status, bytes.length);
             exchange.getResponseBody().write(bytes);
         } catch (IOException ignored) {

@@ -114,7 +114,7 @@ public class WebServer {
         String password = plugin.getConfig().getString("web.admin-password", "lban123");
         authManager.reload(secret, username, password);
         applyRateLimitConfig();
-        plugin.getLogger().info("Web 鉴权配置已刷新（已登出的 token 保持失效，已签发的 token 仍按原有效期有效）");
+        plugin.getLogger().info("Web 鉴权配置已刷新（若更换了 jwt-secret，旧 token 会全部失效）");
     }
 
     private void applyRateLimitConfig() {

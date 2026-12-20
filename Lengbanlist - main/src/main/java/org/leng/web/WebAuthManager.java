@@ -50,8 +50,12 @@ public class WebAuthManager {
 
     public String login(String user, String pass) {
         Credentials current = credentials;
-        if (user == null || pass == null || !current.username.equals(user)) return null;
-        if (!MessageDigest.isEqual(pbkdf2(pass, current.passwordSalt), current.passwordKey)) return null;
+        if (user == null || pass == null) return null;
+        // 用户名错误时也跑一遍哈希比较，避免用响应耗时探测管理员用户名
+        boolean passwordOk = MessageDigest.isEqual(pbkdf2(pass, current.passwordSalt), current.passwordKey);
+        boolean userOk = MessageDigest.isEqual(user.getBytes(StandardCharsets.UTF_8),
+                current.username.getBytes(StandardCharsets.UTF_8));
+        if (!passwordOk || !userOk) return null;
         return createToken(current.username);
     }
 
