@@ -591,6 +591,13 @@ public class LengbanlistCommand extends Command implements CommandExecutor, TabC
             case "ext":
                 return new LuaExtensionCommand(plugin).onCommand(sender, this, label,
                         args.length > 1 ? Arrays.copyOfRange(args, 1, args.length) : new String[0]);
+            case "status":
+                if (!sender.hasPermission("lengbanlist.info")) {
+                    MessageUtils.sendMessage(sender, plugin.getMessagePrefix() + "§c不是你的工作喵！");
+                    return true;
+                }
+                showStatus(sender);
+                break;
             default:
                 // 扩展提供的子命令。放在所有内置分支之后：核心自己的子命令优先级更高，
                 // 扩展无法顶替它们。详见 CommandSpec.parent。
@@ -725,7 +732,7 @@ public class LengbanlistCommand extends Command implements CommandExecutor, TabC
             "toggle", "a", "list", "reload", "ext", "add", "remove", "help", "open",
             "getip", "model", "models", "mute", "unmute", "list-mute", "warn", "unwarn",
             "report", "admin", "check", "info", "history", "audit", "webhook", "handle",
-            "alts", "sync", "rollback", "freeze", "unfreeze");
+            "alts", "sync", "rollback", "freeze", "unfreeze", "status");
 
     /**
      * 提示与补全共用的子命令名：内置的 + 扩展提供的。
@@ -804,5 +811,55 @@ public class LengbanlistCommand extends Command implements CommandExecutor, TabC
             Long start = muteStarts.get(entry.getTarget().toLowerCase(java.util.Locale.ROOT));
             MessageUtils.sendMessage(sender, "§c被禁言者：§f" + entry.getTarget() + " §e处理人：§f" + entry.getStaff() + " §e禁言原因：§f" + entry.getReason() + " §f禁言时长：§e" + TimeFormats.formatDurationBetween(start == null ? 0L : start, entry.getExpiresAtMillis()) + " §f解禁时间：§b" + TimeFormats.formatTimestamp(entry.getExpiresAtMillis()));
         }
+    }
+
+    /** `/lban status`：一眼看清数据库、缓存、Web、跨服同步和扩展的当前状态。 */
+    private void showStatus(CommandSender sender) {
+        org.leng.storage.DatabaseManager db = plugin.getDatabaseManager();
+        MessageUtils.sendMessage(sender, "§7--§bLengbanlist 运行状态§7--");
+        MessageUtils.sendMessage(sender, "§7版本：§f" + plugin.getPluginVersion()
+                + " §7模型：§f" + ModelManager.getInstance().getCurrentModelName());
+        if (db != null) {
+            MessageUtils.sendMessage(sender, "§7数据库：§f" + db.getDatabaseProductName()
+                    + " §7连接：§f" + (db.isHealthy() ? "§a正常" : "§c异常"));
+            MessageUtils.sendMessage(sender, "§7当前生效：§c封禁 §f" + plugin.getBanManager().countActiveBans()
+                    + " §cIP封禁 §f" + plugin.getBanManager().countActiveIpBans()
+                    + " §c禁言 §f" + plugin.getMuteManager().countActiveMutes()
+                    + " §c警告玩家 §f" + plugin.getWarnManager().countWarnedPlayers()
+                    + " §c待处理举报 §f" + plugin.getReportManager().getPendingReportCount()
+                    + " §c冻结 §f" + db.countFreezes());
+        }
+        org.leng.web.WebServer web = plugin.getWebServer();
+        boolean webEnabled = plugin.getConfig().getBoolean("web.enabled", false);
+        MessageUtils.sendMessage(sender, "§7Web 面板：§f" + (web != null && web.isRunning() ? "§a运行中"
+                : webEnabled ? "§c已启用但未运行" : "§7未启用")
+                + " §7地址：§f" + plugin.getConfig().getString("web.host", "127.0.0.1")
+                + ":" + plugin.getConfig().getInt("web.port", 8080));
+        org.leng.service.SyncManager sync = plugin.getSyncManager();
+        if (sync == null || !sync.isAvailable()) {
+            MessageUtils.sendMessage(sender, "§7跨服同步：§7未启用（当前为本地数据库）");
+        } else {
+            String lastPoll = sync.getLastPollAt() > 0L
+                    ? TimeFormats.formatTimestamp(sync.getLastPollAt()) + "（耗时 " + sync.getLastPollMillis() + "ms）"
+                    : "尚未轮询";
+            MessageUtils.sendMessage(sender, "§7跨服同步：§f游标 §b" + sync.getCursor()
+                    + " §7最后轮询：§f" + lastPoll
+                    + " §7累计事件：§f" + sync.getAppliedEvents());
+            if (!sync.getLastError().isEmpty()) {
+                MessageUtils.sendMessage(sender, "§7同步异常：§c" + sync.getLastError());
+            }
+        }
+        if (plugin.getLuaExtensionLoader() != null) {
+            int total = plugin.getLuaExtensionLoader().getLoadedExtensions().size();
+            long running = plugin.getLuaExtensionLoader().getLoadedExtensions().stream()
+                    .filter(ext -> plugin.getLuaExtensionLoader().isRunning(ext.id())).count();
+            MessageUtils.sendMessage(sender, "§7Lua 扩展：§f运行中 §a" + running + "§7/§f" + total
+                    + (plugin.getLuaExtensionLoader().getLoadFailures().isEmpty() ? ""
+                    : " §c加载失败 " + plugin.getLuaExtensionLoader().getLoadFailures().size()));
+        }
+        Runtime runtime = Runtime.getRuntime();
+        long usedMb = (runtime.totalMemory() - runtime.freeMemory()) / (1024L * 1024L);
+        long maxMb = runtime.maxMemory() / (1024L * 1024L);
+        MessageUtils.sendMessage(sender, "§7内存占用（JVM）：§f" + usedMb + "MB §7/ §f" + maxMb + "MB");
     }
 }
