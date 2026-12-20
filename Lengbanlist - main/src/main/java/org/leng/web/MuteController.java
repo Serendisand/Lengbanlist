@@ -57,7 +57,8 @@ public class MuteController extends WebController {
 
             AtomicReference<String> outcome = new AtomicReference<>("ok");
             boolean completed = runSync(exchange, () -> {
-                if (!plugin.getPunishmentGate().canPunish(plugin.getPunishmentGate().getWebOperatorPriority(), target)) {
+                if (!plugin.getPunishmentGate().canPunishIpTarget(
+                        plugin.getPunishmentGate().getWebOperatorPriority(), target)) {
                     outcome.set("403");
                     return;
                 }
