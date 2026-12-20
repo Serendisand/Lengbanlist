@@ -257,6 +257,26 @@ public class ThemeManager {
         return "";
     }
 
+    /** 上传允许的图片类型比必应壁纸多，额外认 GIF 与 WebP。 */
+    private static String detectImageExtension(byte[] data) {
+        if (data == null || data.length < 4) {
+            return "";
+        }
+        String basic = imageExtension(data);
+        if (!basic.isEmpty()) {
+            return basic;
+        }
+        if (data[0] == 'G' && data[1] == 'I' && data[2] == 'F' && data[3] == '8') {
+            return ".gif";
+        }
+        if (data.length >= 12
+                && data[0] == 'R' && data[1] == 'I' && data[2] == 'F' && data[3] == 'F'
+                && data[8] == 'W' && data[9] == 'E' && data[10] == 'B' && data[11] == 'P') {
+            return ".webp";
+        }
+        return "";
+    }
+
     private static String dayStamp() {
         return new java.text.SimpleDateFormat("yyyyMMdd").format(new java.util.Date());
     }
@@ -277,6 +297,14 @@ public class ThemeManager {
         String type = plugin.getConfig().getString(CFG_PREFIX + ".background-type", "default");
         String url = plugin.getConfig().getString(CFG_PREFIX + ".background-url", "");
         String file = plugin.getConfig().getString(CFG_PREFIX + ".background-file", "");
+        if (url != null && !isAllowedBackgroundUrl(url)) {
+            logger.warning("config.yml 中的背景地址不是合法的 http(s) URL，已忽略: " + url);
+            url = "";
+        }
+        if (file != null && !isSafeBackgroundFile(file)) {
+            logger.warning("config.yml 中的背景文件名不合法，已忽略: " + file);
+            file = "";
+        }
         backgroundType = type == null || type.isBlank() ? "default" : type;
         backgroundUrl = url == null ? "" : url;
         backgroundFile = file == null ? "" : file;
@@ -299,16 +327,59 @@ public class ThemeManager {
 
     public String getBackgroundFile() { return backgroundFile; }
 
-    public void setBackgroundUrl(String url) {
-        this.backgroundType = url == null || url.isEmpty() ? "default" : "url";
-        this.backgroundUrl = url == null ? "" : url;
-        save();
+    /**
+     * 只接受 http(s) 地址，且不含引号、括号、反斜杠和控制字符——
+     * 面板会把它直接拼进 {@code style.backgroundImage = "url('...')"}，这些字符能逃出 CSS 字符串。
+     */
+    static boolean isAllowedBackgroundUrl(String url) {
+        if (url == null) {
+            return true;
+        }
+        String trimmed = url.trim();
+        if (trimmed.isEmpty()) {
+            return url.isEmpty() || url.chars().allMatch(Character::isWhitespace);
+        }
+        for (int i = 0; i < trimmed.length(); i++) {
+            char c = trimmed.charAt(i);
+            if (c == '\'' || c == '"' || c == '\\' || c == '(' || c == ')'
+                    || c < 0x20 || c == 0x7f) {
+                return false;
+            }
+        }
+        try {
+            java.net.URI uri = java.net.URI.create(trimmed);
+            String scheme = uri.getScheme();
+            return ("http".equalsIgnoreCase(scheme) || "https".equalsIgnoreCase(scheme))
+                    && uri.getHost() != null;
+        } catch (IllegalArgumentException e) {
+            return false;
+        }
     }
 
-    public void setBackgroundFile(String filename) {
+    public static boolean isSafeBackgroundFile(String file) {
+        return file == null || file.isEmpty() || file.matches("[a-zA-Z0-9.\\-]+");
+    }
+
+    /** @return false 表示地址不合法，调用方应提示用户重新填写 */
+    public boolean setBackgroundUrl(String url) {
+        String value = url == null ? "" : url.trim();
+        if (!isAllowedBackgroundUrl(value)) {
+            return false;
+        }
+        this.backgroundType = value.isEmpty() ? "default" : "url";
+        this.backgroundUrl = value;
+        save();
+        return true;
+    }
+
+    public boolean setBackgroundFile(String filename) {
+        if (filename != null && !isSafeBackgroundFile(filename)) {
+            return false;
+        }
         this.backgroundType = filename == null || filename.isEmpty() ? "default" : "upload";
         this.backgroundFile = filename == null ? "" : filename;
         save();
+        return true;
     }
 
     public void resetBackground() {
@@ -347,6 +418,12 @@ public class ThemeManager {
         if (!ALLOWED_EXTENSIONS.contains(ext)) {
             throw new IOException("不支持的文件扩展名: " + ext + " (允许: " + ALLOWED_EXTENSIONS + ")");
         }
+        String detected = detectImageExtension(data);
+        if (detected.isEmpty()) {
+            throw new IOException("文件内容不是受支持的图片格式");
+        }
+        // 以文件头为准决定扩展名，避免把伪造扩展名的内容当成图片发出去
+        ext = detected.substring(1);
 
         String safeName = UUID.randomUUID().toString().replace("-", "") + "." + ext;
         Path target = Paths.get(webAssetsDir.getAbsolutePath(), safeName);

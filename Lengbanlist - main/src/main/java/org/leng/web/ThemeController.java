@@ -59,12 +59,25 @@ public class ThemeController extends WebController {
             if ("POST".equals(exchange.getRequestMethod())) {
                 JsonObject json = JsonParser.parseString(WebResponse.readBody(exchange)).getAsJsonObject();
                 if (json.has("background_url")) {
-                    theme.setBackgroundUrl(json.get("background_url").getAsString());
+                    if (!theme.setBackgroundUrl(json.get("background_url").getAsString())) {
+                        WebResponse.sendError(exchange, 400, "背景地址只支持 http(s) 链接，且不能包含引号或括号");
+                        return;
+                    }
                 }
 
                 if (json.has("background_file")) {
                     String file = json.get("background_file").getAsString();
-                    theme.setBackgroundFile(file);
+                    if (!file.isEmpty()) {
+                        java.io.File candidate = new java.io.File(theme.getWebAssetsDir(), file);
+                        if (!ThemeManager.isSafeBackgroundFile(file) || !candidate.isFile()) {
+                            WebResponse.sendError(exchange, 400, "背景文件不存在或文件名不合法");
+                            return;
+                        }
+                    }
+                    if (!theme.setBackgroundFile(file)) {
+                        WebResponse.sendError(exchange, 400, "背景文件名不合法");
+                        return;
+                    }
                 }
                 if (json.has("reset_background") && json.get("reset_background").getAsBoolean()) {
                     theme.resetBackground();
@@ -164,6 +177,7 @@ public class ThemeController extends WebController {
                     : "image/jpeg";
             byte[] bytes = Files.readAllBytes(file.toPath());
             exchange.getResponseHeaders().set("Content-Type", contentType);
+            exchange.getResponseHeaders().set("X-Content-Type-Options", "nosniff");
             exchange.getResponseHeaders().set("Cache-Control", "public, max-age=3600");
             exchange.sendResponseHeaders(200, bytes.length);
             exchange.getResponseBody().write(bytes);
