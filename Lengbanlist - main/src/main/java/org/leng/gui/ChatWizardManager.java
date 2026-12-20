@@ -221,7 +221,8 @@ public class ChatWizardManager {
                         return;
                     }
                     cancelWizard(player);
-                    if (!plugin.getPunishmentGate().canPunish(player, target)) {
+                    if (!plugin.getPunishmentGate().canPunishIpTarget(
+                            plugin.getPunishmentGate().getStaffPriority(player), target)) {
                         MessageUtils.sendMessage(player, plugin.getModelManager().getCurrentModel().formatImmunityDenied(target));
                         return;
                     }
