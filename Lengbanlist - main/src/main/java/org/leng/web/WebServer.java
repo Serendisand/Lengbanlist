@@ -26,6 +26,9 @@ public class WebServer {
     /** jar 内静态资源在运行期不会变化，首次读取后缓存，避免每个请求都解压 jar。 */
     private final Map<String, byte[]> resourceCache = new ConcurrentHashMap<>();
 
+    /** 所有控制器的接口共用一份限流计数：按 IP 统计，避免每个控制器各算各的。 */
+    private final RateLimiter rateLimiter = new RateLimiter();
+
     public WebServer(Lengbanlist plugin) {
         this.plugin = plugin;
     }
@@ -110,7 +113,14 @@ public class WebServer {
         String username = plugin.getConfig().getString("web.admin-username", "admin");
         String password = plugin.getConfig().getString("web.admin-password", "lban123");
         authManager.reload(secret, username, password);
+        applyRateLimitConfig();
         plugin.getLogger().info("Web 鉴权配置已刷新（已登出的 token 保持失效，已签发的 token 仍按原有效期有效）");
+    }
+
+    private void applyRateLimitConfig() {
+        int maxRequests = plugin.getConfig().getInt("web.rate-limit.max-requests", 120);
+        long windowSeconds = plugin.getConfig().getLong("web.rate-limit.window-seconds", 60L);
+        rateLimiter.reload(maxRequests, windowSeconds * 1000L);
     }
 
     public WebAuthManager getAuthManager() {
@@ -136,18 +146,24 @@ public class WebServer {
     }
 
     private void registerControllers(HttpServer server) {
-        new AuthController(plugin, authManager).registerRoutes(server);
-        new BanController(plugin, authManager).registerRoutes(server);
-        new MuteController(plugin, authManager).registerRoutes(server);
-        new WarnController(plugin, authManager).registerRoutes(server);
-        new PlayerController(plugin, authManager).registerRoutes(server);
-        new AuditController(plugin, authManager).registerRoutes(server);
-        new ReportController(plugin, authManager).registerRoutes(server);
-        new ThemeController(plugin, authManager).registerRoutes(server);
-        new AdminController(plugin, authManager).registerRoutes(server);
-        new ExportController(plugin, authManager).registerRoutes(server);
-        new StatsController(plugin, authManager).registerRoutes(server);
-        new AppealController(plugin, authManager).registerRoutes(server);
+        applyRateLimitConfig();
+        register(new AuthController(plugin, authManager), server);
+        register(new BanController(plugin, authManager), server);
+        register(new MuteController(plugin, authManager), server);
+        register(new WarnController(plugin, authManager), server);
+        register(new PlayerController(plugin, authManager), server);
+        register(new AuditController(plugin, authManager), server);
+        register(new ReportController(plugin, authManager), server);
+        register(new ThemeController(plugin, authManager), server);
+        register(new AdminController(plugin, authManager), server);
+        register(new ExportController(plugin, authManager), server);
+        register(new StatsController(plugin, authManager), server);
+        register(new AppealController(plugin, authManager), server);
+    }
+
+    private void register(WebController controller, HttpServer server) {
+        controller.setRateLimiter(rateLimiter);
+        controller.registerRoutes(server);
     }
 
     private void handleStatic(HttpExchange exchange) {

@@ -193,6 +193,14 @@ web:
   admin-password: "lban123"     # 管理员密码
   operator-weight: 2147483647   # 操作者权重（免疫比较，默认最高）
   allowed-origins: []
+  rate-limit:                   # 全局限流：所有 /api 接口共用一份按 IP 的计数
+    max-requests: 120           # 窗口内允许的请求数（<=0 表示不修改默认值）
+    window-seconds: 60          # 统计窗口（秒）
+  login-protection:             # 登录失败锁定，防暴力破解
+    enabled: true
+    max-failures: 5             # 连续失败多少次后锁定
+    window-seconds: 300         # 失败计数窗口（秒）
+    lockout-seconds: 300        # 锁定时长（秒）
   theme:                        # 面板主题（面板"设置"页操作,通常无需手改）
     background-type: default    # 背景类型: default(必应壁纸) / url / upload
     background-url: ""          # background-type=url 时的图片地址

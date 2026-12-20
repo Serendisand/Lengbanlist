@@ -16,11 +16,18 @@ public abstract class WebController {
     protected final Lengbanlist plugin;
     protected final Gson gson = new Gson();
     protected final WebAuthManager authManager;
-    protected final RateLimiter rateLimiter = new RateLimiter();
+    /** 默认每个控制器独立一份；WebServer 启动时会把同一个全局限流器注入给所有控制器。 */
+    protected RateLimiter rateLimiter = new RateLimiter();
 
     protected WebController(Lengbanlist plugin, WebAuthManager authManager) {
         this.plugin = plugin;
         this.authManager = authManager;
+    }
+
+    void setRateLimiter(RateLimiter rateLimiter) {
+        if (rateLimiter != null) {
+            this.rateLimiter = rateLimiter;
+        }
     }
 
     public abstract void registerRoutes(HttpServer server);
@@ -33,12 +40,22 @@ public abstract class WebController {
 
     protected boolean checkRateLimit(HttpExchange exchange) {
         WebResponse.applyCorsHeaders(exchange, plugin);
-        String ip = exchange.getRemoteAddress().getAddress().getHostAddress();
+        String ip = remoteIp(exchange);
         if (rateLimiter.isRateLimited(ip)) {
             WebResponse.sendError(exchange, 429, "请求过于频繁,请稍后再试");
             return false;
         }
         return true;
+    }
+
+    protected String remoteIp(HttpExchange exchange) {
+        try {
+            if (exchange.getRemoteAddress() != null && exchange.getRemoteAddress().getAddress() != null) {
+                return exchange.getRemoteAddress().getAddress().getHostAddress();
+            }
+        } catch (Exception ignored) {
+        }
+        return "unknown";
     }
 
     protected String extractToken(HttpExchange exchange) {
@@ -92,6 +109,7 @@ public abstract class WebController {
             return false;
         }
         if (error.get() != null) {
+            org.leng.util.ErrorReporter.record(plugin, "Web 请求任务执行异常", error.get());
             WebResponse.sendError(exchange, 500, "操作失败");
             return false;
         }
