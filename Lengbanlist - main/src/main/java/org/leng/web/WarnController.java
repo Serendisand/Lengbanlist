@@ -39,16 +39,28 @@ public class WarnController extends WebController {
                 return;
             }
             String reason = json.has("reason") ? json.get("reason").getAsString() : "管理员操作";
+            boolean isIp = org.leng.util.IpPatternMatcher.looksLikeIp(target);
+            String normalized = isIp ? org.leng.util.IpPatternMatcher.normalizeIpOrCidr(target) : null;
+            if (isIp && normalized == null) {
+                WebResponse.sendError(exchange, 400, "无效的 IP 或 CIDR 格式");
+                return;
+            }
+            final String finalTarget = normalized != null ? normalized : target;
             String staff = authManager.resolveActor(extractToken(exchange));
             final String finalStaff = staff;
 
             AtomicReference<String> outcome = new AtomicReference<>("ok");
             boolean completed = runSync(exchange, () -> {
-                if (!plugin.getPunishmentGate().canPunish(plugin.getPunishmentGate().getWebOperatorPriority(), target)) {
+                boolean allowed = isIp
+                        ? plugin.getPunishmentGate().canPunishIpTarget(
+                                plugin.getPunishmentGate().getWebOperatorPriority(), finalTarget)
+                        : plugin.getPunishmentGate().canPunish(
+                                plugin.getPunishmentGate().getWebOperatorPriority(), finalTarget);
+                if (!allowed) {
                     outcome.set("403");
                     return;
                 }
-                if (!plugin.getWarnManager().warnPlayer(target, finalStaff, reason)) {
+                if (!plugin.getWarnManager().warnPlayer(finalTarget, finalStaff, reason)) {
                     outcome.set("db");
                 }
             });
@@ -64,7 +76,7 @@ public class WarnController extends WebController {
 
             JsonObject result = new JsonObject();
             result.addProperty("success", true);
-            result.addProperty("message", target + " 已被警告");
+            result.addProperty("message", finalTarget + " 已被警告");
             WebResponse.sendJson(exchange, 200, result.toString());
         } catch (IOException e) {
             WebResponse.sendError(exchange, 413, e.getMessage());
