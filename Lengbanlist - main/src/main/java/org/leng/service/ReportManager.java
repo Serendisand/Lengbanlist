@@ -109,7 +109,8 @@ public class ReportManager {
         long cutoff = now - cooldownMillis;
         long remaining = 0L;
         for (ReportEntry existing : getReportsByReporterAndTarget(reporter.getName(), safeTarget)) {
-            if (existing.getTimestamp() > cutoff && !ReportEntry.STATUS_CLOSED.equals(existing.getStatus())) {
+            // 已处理/已关闭的举报不再占冷却，避免处理完后玩家没法立刻再次举报
+            if (existing.getTimestamp() > cutoff && !ReportEntry.isFinalized(existing.getStatus())) {
                 remaining = Math.max(remaining, existing.getTimestamp() + cooldownMillis - now);
             }
         }

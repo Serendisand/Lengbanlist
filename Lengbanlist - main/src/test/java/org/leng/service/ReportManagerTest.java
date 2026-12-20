@@ -98,6 +98,21 @@ class ReportManagerTest {
     }
 
     @Test
+    void finalizedReportDoesNotBlockCooldown() {
+        Player reporter = reporter("Alex");
+        when(plugin.getConfig()).thenReturn(configWithCooldown(86400));
+        ReportEntry handled = new ReportEntry("Steve", "Alex", "old", "old-id",
+                System.currentTimeMillis(), ReportEntry.STATUS_HANDLED);
+        when(db.getReportsByReporterAndTarget("Alex", "Steve")).thenReturn(List.of(handled));
+        when(db.upsertReport(any(ReportEntry.class))).thenReturn(true);
+
+        ReportManager.SubmitOutcome outcome = manager.submitReport(reporter, "Steve", "cheat again");
+
+        assertEquals(ReportManager.SubmitResult.OK, outcome.result());
+        verify(db).upsertReport(any(ReportEntry.class));
+    }
+
+    @Test
     void submitsReportAndNotifiesEvent() {
         Player reporter = reporter("Alex");
         when(plugin.getConfig()).thenReturn(configWithCooldown(86400));
