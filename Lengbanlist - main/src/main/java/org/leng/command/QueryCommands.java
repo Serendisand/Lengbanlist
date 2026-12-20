@@ -33,7 +33,6 @@ import org.leng.service.PlayerIpHistoryService;
 import org.leng.util.ServerScheduler;
 import java.net.InetSocketAddress;
 import org.leng.integration.GitHubReleaseClient;
-import org.leng.service.UpdateScreenMessage;
 import java.lang.management.ManagementFactory;
 
 public final class QueryCommands {
@@ -501,49 +500,159 @@ public final class QueryCommands {
                 return true;
             }
 
-            String serverVersion = plugin.getServer().getVersion();
-            String serverCore = plugin.getServer().getName();
-            long usedMemory = Runtime.getRuntime().totalMemory() - Runtime.getRuntime().freeMemory();
-            long totalMemory = Runtime.getRuntime().totalMemory();
-            int onlinePlayers = plugin.getServer().getOnlinePlayers().size();
-            double cpuLoad = getCpuLoad();
+            boolean expanded = args.length > 0 && "full".equalsIgnoreCase(args[0]);
 
-            StringBuilder infoMessage = new StringBuilder();
-            infoMessage.append("§b§lLengbanlist 插件信息 §b§l").append(plugin.getDescription().getVersion()).append("\n");
-            infoMessage.append("§7当前运行在：§b").append(serverVersion).append("\n");
-            infoMessage.append("§7当前服务端核心：§b").append(serverCore).append("\n");
-            infoMessage.append("§7当前内存占用：§b").append(usedMemory / (1024 * 1024)).append("MB / ").append(totalMemory / (1024 * 1024)).append("MB\n");
-            infoMessage.append("§7当前在线玩家：§b").append(onlinePlayers).append("\n");
-            infoMessage.append("§7当前CPU占用：§b").append(String.format(java.util.Locale.ROOT, "%.2f", cpuLoad)).append("%\n");
-            String serverName = plugin.getServerName();
-            infoMessage.append("§7本服标识：§b").append(serverName.isEmpty() ? "未设置" : serverName)
-                    .append(" §7| §b存储：").append(plugin.getDatabaseManager().getDatabaseProductName()).append("\n");
-            infoMessage.append("§7隐身中：§b").append(plugin.getVanishedPlayerCount())
-                    .append(" §7| §b冻结中：§b").append(plugin.getFreezeManager().count()).append("\n");
+            org.leng.storage.DatabaseManager db = plugin.getDatabaseManager();
+            Runtime runtime = Runtime.getRuntime();
+            long usedMemory = runtime.totalMemory() - runtime.freeMemory();
+            long totalMemory = runtime.totalMemory();
+            String version = plugin.getPluginVersion();
+            String model = ModelManager.getInstance().getCurrentModelName();
+            String dbName = db == null ? "§c未加载" : db.getDatabaseProductName();
+            String dbHealth = db == null || !db.isHealthy() ? "§c异常" : "§a正常";
+            String webState = webStatus();
+            String syncState = syncStatus();
+            String extState = extensionStatus();
 
-            if (plugin.isUpdateCheckEnabled()) {
-                GitHubReleaseClient.getLatestReleaseSummaryAsync(plugin, plugin.getDescription().getVersion())
-                        .thenAccept(summary ->
-                        // 回调在 CompletableFuture 的线程上，回消息前必须切回发送者所属线程
-                        ServerScheduler.runTask(plugin, sender, () -> {
-                            String message;
-                            if (summary == null) {
-                                message = "§c检查更新失败，请检查网络连接或稍后再试。\n";
-                            } else if (GitHubReleaseClient.compareVersions(
-                                    plugin.getDescription().getVersion(), summary.version()) < 0) {
-                                message = UpdateScreenMessage.noticeLines(plugin, summary) + "\n" +
-                                        "§b更新地址：§e" + summary.pageUrl() + "\n";
-                            } else {
-                                message = "§a你正在使用最新版本：§e" + plugin.getDescription().getVersion() + "\n";
-                            }
-                            MessageUtils.sendMessage(sender, infoMessage.toString() + message);
-                        }));
+            sendLine(sender, "§b§l✦ Lengbanlist 信息面板 §7v" + version);
+            sendLine(sender, "§7┌─ §b基础信息");
+            sendLine(sender, "§7│ §7版本   §f" + version + "   §7模型 §f" + model);
+            sendLine(sender, "§7│ §7服务   §f" + plugin.getServer().getName() + " §7| §f" + plugin.getServer().getVersion());
+            sendLine(sender, "§7│ §7内存   §f" + usedMemory / (1024L * 1024L) + "MB §7/ §f" + totalMemory / (1024L * 1024L) + "MB");
+            sendLine(sender, "§7│ §7CPU    §f" + String.format(Locale.ROOT, "%.2f", getCpuLoad()) + "%   §7在线 §f" + plugin.getServer().getOnlinePlayers().size());
+            sendLine(sender, "§7├─ §b运行状态");
+            sendLine(sender, "§7│ §7数据库 §f" + dbName + " §7连接 " + dbHealth);
+            sendLine(sender, "§7│ §7Web    " + webState + "   §7跨服 " + syncState);
+            sendLine(sender, "§7│ §7扩展   " + extState);
+            sendLine(sender, "§7└─ §b" + (expanded ? "完整信息" : "摘要"));
+
+            if (expanded) {
+                sendFullInfo(sender, db, dbName, dbHealth, usedMemory, totalMemory);
+                checkUpdates(sender, version);
             } else {
-                infoMessage.append("§a更新检查已禁用\n");
-                MessageUtils.sendMessage(sender, infoMessage.toString());
+                sendExpandFooter(sender);
+            }
+            return true;
+        }
+
+        private void sendFullInfo(CommandSender sender, org.leng.storage.DatabaseManager db, String dbName, String dbHealth,
+                                  long usedMemory, long totalMemory) {
+            String serverName = plugin.getServerName();
+            sendLine(sender, "§7┌─ §b服务器详情");
+            sendLine(sender, "§7│ §7本服标识 §f" + (serverName.isEmpty() ? "未设置" : serverName));
+            sendLine(sender, "§7│ §7隐身中   §f" + plugin.getVanishedPlayerCount() + "   §7冻结中 §f" + plugin.getFreezeManager().count());
+            sendLine(sender, "§7│ §7JVM内存  §f" + usedMemory / (1024L * 1024L) + "MB §7/ §f" + totalMemory / (1024L * 1024L) + "MB");
+            sendLine(sender, "§7└─ §b服务器详情");
+
+            if (db != null) {
+                sendLine(sender, "§7┌─ §b数据概览");
+                sendLine(sender, "§7│ §7封禁 §f" + plugin.getBanManager().countActiveBans()
+                        + "  §7IP封禁 §f" + plugin.getBanManager().countActiveIpBans()
+                        + "  §7禁言 §f" + plugin.getMuteManager().countActiveMutes());
+                sendLine(sender, "§7│ §7警告玩家 §f" + plugin.getWarnManager().countWarnedPlayers()
+                        + "  §7待处理举报 §f" + plugin.getReportManager().getPendingReportCount()
+                        + "  §7冻结 §f" + db.countFreezes());
+                sendLine(sender, "§7└─ §b数据概览");
             }
 
-            return true;
+            org.leng.service.SyncManager sync = plugin.getSyncManager();
+            if (sync != null && sync.isAvailable()) {
+                String lastPoll = sync.getLastPollAt() > 0L
+                        ? TimeFormats.formatTimestamp(sync.getLastPollAt()) + "（耗时 " + sync.getLastPollMillis() + "ms）"
+                        : "尚未轮询";
+                sendLine(sender, "§7┌─ §b跨服同步");
+                sendLine(sender, "§7│ §7游标 §b" + sync.getCursor() + "   §7事件 §f" + sync.getAppliedEvents());
+                sendLine(sender, "§7│ §7轮询 §f" + lastPoll);
+                if (!sync.getLastError().isEmpty()) {
+                    sendLine(sender, "§7│ §7异常 §c" + sync.getLastError());
+                }
+                sendLine(sender, "§7└─ §b跨服同步");
+            }
+
+            if (plugin.getLuaExtensionLoader() != null) {
+                var loader = plugin.getLuaExtensionLoader();
+                int total = loader.getLoadedExtensions().size();
+                long running = loader.getLoadedExtensions().stream()
+                        .filter(ext -> loader.isRunning(ext.id())).count();
+                sendLine(sender, "§7┌─ §bLua 扩展");
+                sendLine(sender, "§7│ §7运行 §a" + running + "§7/§f" + total
+                        + "   §7失败 §c" + loader.getLoadFailures().size());
+                sendLine(sender, "§7└─ §bLua 扩展");
+            }
+        }
+
+        private String webStatus() {
+            try {
+                org.leng.web.WebServer web = plugin.getWebServer();
+                boolean enabled = plugin.getConfig().getBoolean("web.enabled", false);
+                if (web != null && web.isRunning()) {
+                    return "§a运行中§7 (" + plugin.getConfig().getString("web.host", "127.0.0.1")
+                            + ":" + plugin.getConfig().getInt("web.port", 8080) + ")";
+                }
+                return enabled ? "§c已启用未运行" : "§7未启用";
+            } catch (Exception e) {
+                return "§c读取失败";
+            }
+        }
+
+        private String syncStatus() {
+            try {
+                org.leng.service.SyncManager sync = plugin.getSyncManager();
+                return sync != null && sync.isAvailable() ? "§a已启用" : "§7本地";
+            } catch (Exception e) {
+                return "§c读取失败";
+            }
+        }
+
+        private String extensionStatus() {
+            try {
+                var loader = plugin.getLuaExtensionLoader();
+                if (loader == null) {
+                    return "§7未加载";
+                }
+                return "§a" + loader.getLoadedExtensions().size() + " 个"
+                        + (loader.getLoadFailures().isEmpty() ? "" : " §c失败 " + loader.getLoadFailures().size());
+            } catch (Exception e) {
+                return "§c读取失败";
+            }
+        }
+
+        private void checkUpdates(CommandSender sender, String version) {
+            if (!plugin.isUpdateCheckEnabled()) {
+                sendLine(sender, "§7┌─ §b更新检查");
+                sendLine(sender, "§7│ §a更新检查已禁用");
+                sendLine(sender, "§7└─ §b更新检查");
+                return;
+            }
+            GitHubReleaseClient.getLatestReleaseSummaryAsync(plugin, version)
+                    .thenAccept(summary -> ServerScheduler.runTask(plugin, sender, () -> {
+                        sendLine(sender, "§7┌─ §b更新检查");
+                        if (summary == null) {
+                            sendLine(sender, "§7│ §c检查失败，请检查网络或稍后再试");
+                        } else if (GitHubReleaseClient.compareVersions(version, summary.version()) < 0) {
+                            sendLine(sender, "§7│ §e发现新版本 §f" + summary.version());
+                            sendLine(sender, "§7│ §b更新地址 §f" + summary.pageUrl());
+                        } else {
+                            sendLine(sender, "§7│ §a当前已是最新版本");
+                        }
+                        sendLine(sender, "§7└─ §b更新检查");
+                    }));
+        }
+
+        private static void sendLine(CommandSender sender, String line) {
+            MessageUtils.sendMessage(sender, line);
+        }
+
+        private void sendExpandFooter(CommandSender sender) {
+            if (!(sender instanceof Player)) {
+                sendLine(sender, "§7提示：控制台使用 §f/lban info full §7查看完整信息");
+                return;
+            }
+            TextComponent footer = new TextComponent("§7[§b【点击展开】§7] 查看完整信息");
+            footer.setClickEvent(new ClickEvent(ClickEvent.Action.RUN_COMMAND, "/lban info full"));
+            footer.setHoverEvent(new HoverEvent(HoverEvent.Action.SHOW_TEXT,
+                    new ComponentBuilder("§e点一下展开数据库 / 同步 / 扩展 / 更新详情").create()));
+            ((Player) sender).spigot().sendMessage(footer);
         }
 
         private double getCpuLoad() {
