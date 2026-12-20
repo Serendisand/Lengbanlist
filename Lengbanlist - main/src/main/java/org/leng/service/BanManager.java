@@ -312,11 +312,20 @@ public class BanManager {
         if (banIpEnabled && player.getAddress() != null && player.getAddress().getAddress() != null) {
             ip = player.getAddress().getAddress().getHostAddress();
         }
-        PreLoginBan ban = findPreLoginBan(player.getName(), player.getUniqueId(), ip, banEnabled, banIpEnabled);
+        return checkBanOnJoin(player, player.getName(), player.getUniqueId(), ip, banEnabled, banIpEnabled);
+    }
+
+    /**
+     * 同上，但玩家信息由主线程先抓取后传入，方法里不再碰 Player 的网络/身份字段，
+     * 可以安全地放在异步线程执行。
+     */
+    public boolean checkBanOnJoin(Player player, String name, UUID uuid, String ip,
+                                  boolean banEnabled, boolean banIpEnabled) {
+        PreLoginBan ban = findPreLoginBan(name, uuid, ip, banEnabled, banIpEnabled);
         if (ban == null) {
             return false;
         }
-        String kickMessage = BanScreenMessage.build(plugin, player.getName(),
+        String kickMessage = BanScreenMessage.build(plugin, name,
                 ban.staff(), ban.reason(), ban.expiresAtMillis(), ban.type(), appealUrl());
         ServerScheduler.runTask(plugin, player, () -> player.kickPlayer(kickMessage));
         return true;

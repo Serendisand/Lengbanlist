@@ -152,14 +152,21 @@ public class IpAssociationManager implements AutoCloseable {
     }
 
     public List<String> getOtherPlayersOnIp(Player player) {
-        String ip = player == null ? null : safeGetHostAddress(player);
+        if (player == null) {
+            return new ArrayList<>();
+        }
+        return getOtherPlayersOnIp(player.getName(), player.getUniqueId(), safeGetHostAddress(player));
+    }
+
+    /** 异步线程用的版本：玩家名/UUID/IP 由主线程提前取好，方法内不碰 Player。 */
+    public List<String> getOtherPlayersOnIp(String playerName, java.util.UUID uuid, String ip) {
         if (ip == null || !isRealIp(ip)) {
             return new ArrayList<>();
         }
-        Set<String> own = player.getUniqueId() == null
-                ? ownNames(player.getName())
-                : ownNames(player.getUniqueId().toString());
-        own.add(player.getName().toLowerCase(Locale.ROOT));
+        Set<String> own = uuid == null ? ownNames(playerName) : ownNames(uuid.toString());
+        if (playerName != null) {
+            own.add(playerName.toLowerCase(Locale.ROOT));
+        }
         List<String> others = new ArrayList<>();
         for (String p : getPlayersByIp(ip)) {
             if (!isOwnAccount(own, p)) {

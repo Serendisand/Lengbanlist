@@ -76,41 +76,56 @@ public class PlayerJoinListener implements Listener {
         Player player = event.getPlayer();
         boolean banEnabled = plugin.isFeatureSwitchOn("ban");
         boolean banIpEnabled = plugin.isFeatureSwitchOn("ban-ip");
+        // 玩家相关字段在主线程先抓出来：异步线程里碰 Player 在 Folia 上属于跨线程访问。
+        String playerName = player.getName();
+        java.util.UUID playerUuid = player.getUniqueId();
+        String playerIp = resolvePlayerIp(player);
 
         // 封禁检查会读封禁缓存；缓存过期时那是一次数据库查询，绝不能压在登录主线程上。
         ServerScheduler.runAsync(plugin, () -> {
             try {
                 if (banEnabled || banIpEnabled) {
-                    plugin.getBanManager().checkBanOnJoin(player, banEnabled, banIpEnabled);
+                    plugin.getBanManager().checkBanOnJoin(player, playerName, playerUuid, playerIp,
+                            banEnabled, banIpEnabled);
                 }
                 // 即使玩家随后被踢出，也要记录本次登录的 IP 与身份：
                 // /lban alts、IP 关联告警与查询都依赖这份历史。
-                prepareJoin(player);
+                prepareJoin(player, playerName, playerUuid, playerIp);
             } catch (Throwable t) {
-                ErrorReporter.record(plugin, "玩家登录处理失败: " + player.getName(), t);
+                ErrorReporter.record(plugin, "玩家登录处理失败: " + playerName, t);
             }
         });
 
-        if (plugin.isFeatureSwitchOn("vpn-detection") && player.getAddress() != null && player.getAddress().getAddress() != null) {
-            String ip = player.getAddress().getAddress().getHostAddress();
-            if (ip != null && org.leng.service.IpAssociationManager.isRealIp(ip)) {
-                ServerScheduler.runAsync(plugin, () -> {
-                    boolean isVpn = plugin.getIpAssociationManager().isVpnIp(ip);
-                    if (isVpn) {
-                        String action = plugin.getConfig().getString("vpn-detection.action", "warn");
-                        ServerScheduler.runTask(plugin, player, () -> handleVpnDetection(player, ip, action));
-                    }
-                });
-            }
+        if (plugin.isFeatureSwitchOn("vpn-detection") && playerIp != null
+                && org.leng.service.IpAssociationManager.isRealIp(playerIp)) {
+            ServerScheduler.runAsync(plugin, () -> {
+                boolean isVpn = plugin.getIpAssociationManager().isVpnIp(playerIp);
+                if (isVpn) {
+                    String action = plugin.getConfig().getString("vpn-detection.action", "warn");
+                    ServerScheduler.runTask(plugin, player, () -> handleVpnDetection(player, playerIp, action));
+                }
+            });
         }
     }
 
-    private void prepareJoin(Player player) {
-        PlayerIpHistoryService.savePlayerIp(player);
-        plugin.getIdentityResolver().record(player.getUniqueId().toString(), player.getName(), System.currentTimeMillis());
+    private static String resolvePlayerIp(Player player) {
+        try {
+            if (player.getAddress() == null || player.getAddress().getAddress() == null) {
+                return null;
+            }
+            return player.getAddress().getAddress().getHostAddress();
+        } catch (Throwable t) {
+            return null;
+        }
+    }
+
+    private void prepareJoin(Player player, String playerName, java.util.UUID playerUuid, String playerIp) {
+        PlayerIpHistoryService.saveLoginIp(playerUuid, playerName, playerIp);
+        plugin.getIdentityResolver().record(playerUuid.toString(), playerName, System.currentTimeMillis());
 
         if (plugin.isFeatureSwitchOn("ip-association")) {
-            List<String> associatedPlayers = plugin.getIpAssociationManager().getOtherPlayersOnIp(player);
+            List<String> associatedPlayers = plugin.getIpAssociationManager()
+                    .getOtherPlayersOnIp(playerName, playerUuid, playerIp);
             if (!associatedPlayers.isEmpty()) {
                 ServerScheduler.runTask(plugin, player, () -> notifyIpAssociation(player, associatedPlayers));
             }
@@ -118,23 +133,27 @@ public class PlayerJoinListener implements Listener {
 
         if (plugin.isFeatureSwitchOn("report")) {
             List<ReportEntry> reports = plugin.getReportManager()
-                    .getReportsByReporterWithStatus(player.getName(), "受理中");
+                    .getReportsByReporterWithStatus(playerName, "受理中");
             if (!reports.isEmpty()) {
                 ServerScheduler.runTask(plugin, player, () -> notifyHandledReports(player, reports));
             }
         }
 
         if (plugin.isFeatureSwitchOn("offline-warn") && plugin.getConfig().getBoolean("offline-warn.notify-on-join", true)) {
-            int count = plugin.getWarnManager().countActiveWarnings(player.getName());
-            if (count > 0 && player.isOnline()) {
+            int count = plugin.getWarnManager().countActiveWarnings(playerName);
+            if (count > 0) {
                 String msg = plugin.getModelManager().getCurrentModel().getPendingWarningsNotice(count);
-                ServerScheduler.runTask(plugin, player, () -> MessageUtils.sendMessage(player, msg));
+                ServerScheduler.runTask(plugin, player, () -> {
+                    if (player.isOnline()) {
+                        MessageUtils.sendMessage(player, msg);
+                    }
+                });
             }
         }
 
         if (plugin.isFeatureSwitchOn("appeal")
                 && plugin.getConfig().getBoolean("appeal.enabled", true)) {
-            org.leng.object.AppealEntry appeal = plugin.getAppealManager().pendingResultFor(player.getName());
+            org.leng.object.AppealEntry appeal = plugin.getAppealManager().pendingResultFor(playerName);
             if (appeal != null) {
                 plugin.getAppealManager().markNotified(appeal.id());
                 ServerScheduler.runTask(plugin, player, () -> MessageUtils.sendMessage(player, plugin.getMessagePrefix()
