@@ -61,14 +61,14 @@ public final class LuaExtension implements LengbanlistExtension, SelfGatedExtens
     private String displayName;
     private String version = "";
     private String requiredApi = "";
-    private FileConfiguration config;
-    private LuaSandbox sandbox;
+    private volatile FileConfiguration config;
+    private volatile LuaSandbox sandbox;
     private LuaEventBridge events;
     private LuaValue onDisable;
     private final Map<Integer, ServerScheduler.SchedulerTask> tasks = new LinkedHashMap<>();
     private int nextTaskHandle = 1;
-    private boolean poisoned;
-    private String disabledReason = "";
+    private volatile boolean poisoned;
+    private volatile String disabledReason = "";
     /** 加载期标志：命令与事件订阅只能在脚本顶层注册，运行期注册会让命令表与事件表漂移。 */
     private boolean loading;
 
@@ -140,19 +140,23 @@ public final class LuaExtension implements LengbanlistExtension, SelfGatedExtens
 
     @Override
     public void onDisable() {
-        if (onDisable != null) {
-            runScript(onDisable, LuaValue.NONE, "on_disable");
-            onDisable = null;
+        LuaValue hook = onDisable;
+        onDisable = null;
+        if (hook != null) {
+            runScript(hook, LuaValue.NONE, "on_disable");
         }
-        if (events != null) {
-            events.unregister();
-            events = null;
+        LuaEventBridge currentEvents = events;
+        events = null;
+        if (currentEvents != null) {
+            currentEvents.unregister();
         }
-        for (ServerScheduler.SchedulerTask task : tasks.values()) {
-            task.cancel();
+        synchronized (this) {
+            for (ServerScheduler.SchedulerTask task : tasks.values()) {
+                task.cancel();
+            }
+            tasks.clear();
+            sandbox = null;
         }
-        tasks.clear();
-        sandbox = null;
     }
 
     /** 命令与事件订阅的注册时机检查：加载期之外注册会让命令表/事件表与实际不符。 */
@@ -221,22 +225,26 @@ public final class LuaExtension implements LengbanlistExtension, SelfGatedExtens
      * 下次调用还会卡住主线程。
      */
     Varargs runScript(LuaValue function, Varargs args, String what) {
-        LuaSandbox current = sandbox;
-        if (current == null) {
+        // LuaJ 的 Globals 不是线程安全的；Folia 下不同区域的同一脚本事件可能并发进来，
+        // 用扩展实例当锁串行化（同线程重入不会死锁）。
+        synchronized (this) {
+            LuaSandbox current = sandbox;
+            if (current == null) {
+                return LuaValue.NONE;
+            }
+            try {
+                return current.run(function, args);
+            } catch (LuaSandbox.Aborted aborted) {
+                poison(what + " " + aborted.getMessage());
+            } catch (LuaError error) {
+                log("error", what + " 出错: " + error.getMessage());
+            } catch (Throwable t) {
+                // 这里必须接 Throwable：深层非尾递归会抛 StackOverflowError，那是 Error，
+                // 漏出去既不会记日志也不会隔离扩展，等于每次调用都崩一遍。
+                log("error", what + " 出错: " + t);
+            }
             return LuaValue.NONE;
         }
-        try {
-            return current.run(function, args);
-        } catch (LuaSandbox.Aborted aborted) {
-            poison(what + " " + aborted.getMessage());
-        } catch (LuaError error) {
-            log("error", what + " 出错: " + error.getMessage());
-        } catch (Throwable t) {
-            // 这里必须接 Throwable：深层非尾递归会抛 StackOverflowError，那是 Error，
-            // 漏出去既不会记日志也不会隔离扩展，等于每次调用都崩一遍。
-            log("error", what + " 出错: " + t);
-        }
-        return LuaValue.NONE;
     }
 
     private void poison(String reason) {
@@ -259,7 +267,7 @@ public final class LuaExtension implements LengbanlistExtension, SelfGatedExtens
         return poisoned ? disabledReason : "";
     }
 
-    int scheduleTask(int delayTicks, int periodTicks, LuaValue body) {
+    synchronized int scheduleTask(int delayTicks, int periodTicks, LuaValue body) {
         int handle = nextTaskHandle++;
         Runnable wrapper = () -> {
             // 开关关掉/扩展被停用后，已排入调度器的任务也要立刻哑火。
@@ -272,7 +280,9 @@ public final class LuaExtension implements LengbanlistExtension, SelfGatedExtens
                 // 一次性任务跑完就把句柄摘掉：留着的话每调度一次就攒一条，
                 // 长跑的服务端会攒出一张只增不减的表。
                 if (periodTicks <= 0) {
-                    tasks.remove(handle);
+                    synchronized (this) {
+                        tasks.remove(handle);
+                    }
                 }
             }
         };
@@ -284,7 +294,10 @@ public final class LuaExtension implements LengbanlistExtension, SelfGatedExtens
     }
 
     void cancelTask(int handle) {
-        ServerScheduler.SchedulerTask task = tasks.remove(handle);
+        ServerScheduler.SchedulerTask task;
+        synchronized (this) {
+            task = tasks.remove(handle);
+        }
         if (task != null) {
             task.cancel();
         }
