@@ -45,16 +45,22 @@ final class BanCache {
         final List<BanIpEntry> ipBans;
         final List<IpRule> ipRules;
         final List<BanEntry> allActiveBans;
+        /** 按目标排序后的快照，列表接口直接过滤/复制，不用每次现排。 */
+        final List<BanEntry> sortedActiveBans;
+        final List<BanEntry> sortedBansByTarget;
 
         Snapshot(Map<String, BanEntry> bansByTarget, Map<String, BanEntry> bansByUuid,
                  Map<String, BanIpEntry> ipBansByIp, List<BanIpEntry> ipBans,
-                 List<IpRule> ipRules, List<BanEntry> allActiveBans) {
+                 List<IpRule> ipRules, List<BanEntry> allActiveBans,
+                 List<BanEntry> sortedActiveBans, List<BanEntry> sortedBansByTarget) {
             this.bansByTarget = bansByTarget;
             this.bansByUuid = bansByUuid;
             this.ipBansByIp = ipBansByIp;
             this.ipBans = ipBans;
             this.ipRules = ipRules;
             this.allActiveBans = allActiveBans;
+            this.sortedActiveBans = sortedActiveBans;
+            this.sortedBansByTarget = sortedBansByTarget;
         }
     }
 
@@ -136,7 +142,8 @@ final class BanCache {
 
     private static final Snapshot EMPTY = new Snapshot(
             Collections.emptyMap(), Collections.emptyMap(), Collections.emptyMap(),
-            Collections.emptyList(), Collections.emptyList(), Collections.emptyList());
+            Collections.emptyList(), Collections.emptyList(), Collections.emptyList(),
+            Collections.emptyList(), Collections.emptyList());
 
     private static final Comparator<BanEntry> BY_TARGET =
             Comparator.comparing(BanEntry::getTarget, String.CASE_INSENSITIVE_ORDER);
@@ -243,7 +250,14 @@ final class BanCache {
             }
         }
 
-        return new Snapshot(byTarget, byUuid, byIp, new ArrayList<>(ipBans), rules, allBans);
+        List<BanEntry> sortedAll = new ArrayList<>(allBans);
+        sortedAll.sort(BY_TARGET);
+        List<BanEntry> sortedByTarget = new ArrayList<>(byTarget.values());
+        sortedByTarget.sort(BY_TARGET);
+        List<BanIpEntry> sortedIpBans = new ArrayList<>(ipBans);
+        sortedIpBans.sort(Comparator.comparing(BanIpEntry::getIp));
+        return new Snapshot(byTarget, byUuid, byIp, sortedIpBans, rules, allBans,
+                sortedAll, sortedByTarget);
     }
 
     private static String normalize(String target) {
@@ -252,21 +266,18 @@ final class BanCache {
 
     List<BanEntry> getActiveBans() {
         ensureFresh();
-        List<BanEntry> result = new ArrayList<>(snapshot.allActiveBans);
-        result.sort(BY_TARGET);
-        return result;
+        return new ArrayList<>(snapshot.sortedActiveBans);
     }
 
     List<BanEntry> getUnexpiredBans() {
         ensureFresh();
         long now = System.currentTimeMillis();
         List<BanEntry> result = new ArrayList<>();
-        for (BanEntry ban : snapshot.bansByTarget.values()) {
+        for (BanEntry ban : snapshot.sortedBansByTarget) {
             if (ban.getExpiresAtMillis() > now) {
                 result.add(ban);
             }
         }
-        result.sort(BY_TARGET);
         return result;
     }
 
@@ -305,7 +316,6 @@ final class BanCache {
                 result.add(ban);
             }
         }
-        result.sort(Comparator.comparing(BanIpEntry::getIp));
         return result;
     }
 
