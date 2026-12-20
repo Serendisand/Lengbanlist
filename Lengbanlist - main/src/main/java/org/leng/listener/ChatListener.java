@@ -117,14 +117,10 @@ public class ChatListener implements Listener {
             final long muteDurationMillis;
             final String muteReason;
             if (triggerMute) {
-                switch (violations - muteThreshold + 3) {
-                    case 3: muteDurationMillis = TimeFormats.hoursToMillis(1); break;
-                    case 4: muteDurationMillis = TimeFormats.hoursToMillis(12); break;
-                    case 5: muteDurationMillis = TimeFormats.daysToMillis(1); break;
-                    default: muteDurationMillis = TimeFormats.daysToMillis(7); break;
-                }
-                muteReason = "多次使用违禁词（第 " + violations + " 次触发）";
-                badWordCount.remove(player.getName());
+                // 不重置次数：第 1 次触发 1 小时，之后逐级加长到 7 天
+                int triggerCount = violations - muteThreshold + 1;
+                muteDurationMillis = muteDurationForTrigger(triggerCount);
+                muteReason = "多次使用违禁词（第 " + triggerCount + " 次触发）";
             } else {
                 muteDurationMillis = 0L;
                 muteReason = null;
@@ -166,6 +162,16 @@ public class ChatListener implements Listener {
         }
 
         event.setMessage(message);
+    }
+
+    /** 第 N 次触发自动禁言的时长：1 小时 → 12 小时 → 1 天 → 7 天。 */
+    static long muteDurationForTrigger(int triggerCount) {
+        switch (triggerCount) {
+            case 1: return TimeFormats.hoursToMillis(1);
+            case 2: return TimeFormats.hoursToMillis(12);
+            case 3: return TimeFormats.daysToMillis(1);
+            default: return TimeFormats.daysToMillis(7);
+        }
     }
 
     /** 等价于原来的 {@code .*喵.*喵.*}：同一行内出现至少两次“喵”，不用启动正则引擎。 */
