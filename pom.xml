@@ -10,7 +10,7 @@
     <packaging>pom</packaging>
 
     <name>Lengbanlist Parent</name>
-    <description>Lengbanlist 多模块构建父工程：契约模块（lengbanlist-api）与主插件（Lengbanlist）</description>
+    <description>Lengbanlist 多模块构建父工程</description>
     <url>https://github.com/Serendisand/Lengbanlist</url>
 
     <licenses>
