@@ -80,7 +80,7 @@ public class MuteController extends WebController {
                 return;
             }
             if ("noop".equals(outcome.get())) {
-                WebResponse.sendError(exchange, 409, "该目标已有相同时长的禁言记录,未重复禁言");
+                WebResponse.sendError(exchange, 409, "该目标已有相同时长的禁言记录，或数据库写入失败，请稍后重试");
                 return;
             }
 

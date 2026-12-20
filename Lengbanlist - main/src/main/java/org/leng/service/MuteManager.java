@@ -53,9 +53,13 @@ public class MuteManager {
             Long existing = existingActiveMute(target);
             if (existing != null) {
                 if (existing.equals(muteEntry.getExpiresAtMillis())) {
-                    return null; 
+                    return null;
                 }
-                db.upsertMute(muteEntry);
+                if (!db.upsertMute(muteEntry)) {
+                    org.leng.util.ErrorReporter.record(plugin, "修改禁言写入数据库失败: " + muteEntry.getTarget(),
+                            "upsertMute returned false");
+                    return null;
+                }
                 muteCache.put(target, muteEntry.getExpiresAtMillis());
                 missCache.remove(target);
                 if (isIpTarget(target)) {
@@ -67,7 +71,11 @@ public class MuteManager {
                         .callEvent(new org.leng.api.events.LengbanlistMuteEvent(muteEntry)));
                 return muteEntry.getExpiresAtMillis();
             }
-            db.upsertMute(muteEntry);
+            if (!db.upsertMute(muteEntry)) {
+                org.leng.util.ErrorReporter.record(plugin, "禁言写入数据库失败: " + muteEntry.getTarget(),
+                        "upsertMute returned false");
+                return null;
+            }
             muteCache.put(target, muteEntry.getExpiresAtMillis());
             missCache.remove(target);
             if (isIpTarget(target)) {

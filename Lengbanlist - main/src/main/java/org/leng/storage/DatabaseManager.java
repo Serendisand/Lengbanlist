@@ -996,7 +996,9 @@ public class DatabaseManager {
     public boolean upsertMute(MuteEntry entry, long startTime) {
         MuteEntry normalized = new MuteEntry(entry.getTarget().toLowerCase(Locale.ROOT), entry.getStaff(), entry.getExpiresAtMillis(), entry.getReason());
         boolean applied = executeUpdateAffected(upsertSql("mutes", "target", new String[]{"target", "staff", "end_time", "reason", "start_time"}, new String[]{"staff", "end_time", "reason"}), normalized.getTarget(), normalized.getStaff(), normalized.getExpiresAtMillis(), normalized.getReason(), startTime) > 0;
-        publishSyncEvent(SyncEvent.SCOPE_MUTE, normalized.getTarget(), SyncEvent.ACTION_ADD);
+        if (applied) {
+            publishSyncEvent(SyncEvent.SCOPE_MUTE, normalized.getTarget(), SyncEvent.ACTION_ADD);
+        }
         return applied;
     }
 

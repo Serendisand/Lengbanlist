@@ -75,7 +75,7 @@ public final class MuteCommands {
             MuteEntry entry = new MuteEntry(target, CommandTextUtils.getSenderName(sender), TimeFormats.calculateEndTime(duration), reason);
             Long newDuration = plugin.getMuteManager().mutePlayer(entry);
             if (newDuration == null) {
-                MessageUtils.sendMessage(sender, plugin.getMessagePrefix() + "§e该目标已有相同时长的禁言记录，未重复禁言。");
+                MessageUtils.sendMessage(sender, plugin.getMessagePrefix() + "§e该目标已有相同时长的禁言记录，或数据库写入失败，请稍后重试。");
                 return true;
             }
             String muteMessage = currentModel().formatMuteAdded(target, reason);
