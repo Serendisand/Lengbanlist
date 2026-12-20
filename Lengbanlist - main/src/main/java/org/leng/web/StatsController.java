@@ -59,8 +59,8 @@ public class StatsController extends WebController {
         stats.addProperty("total_bans", bans.size() + ipBans.size());
         stats.addProperty("active_bans", activeBans);
         stats.addProperty("ip_bans", ipBans.size());
-        stats.addProperty("mutes", plugin.getMuteManager().getMuteList().size());
-        stats.addProperty("warnings", plugin.getWarnManager().getWarnedPlayers().size());
+        stats.addProperty("mutes", plugin.getMuteManager().countActiveMutes());
+        stats.addProperty("warnings", plugin.getWarnManager().countWarnedPlayers());
         stats.addProperty("pending_reports", plugin.getReportManager().getPendingReportCount());
 
         JsonArray recentBans = new JsonArray();

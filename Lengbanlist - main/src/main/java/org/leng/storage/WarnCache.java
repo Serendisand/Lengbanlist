@@ -74,6 +74,28 @@ final class WarnCache {
         return filter(entry.warns, activeOnly);
     }
 
+    /** 只要数量时直接数，不复制整份列表（玩家进服提示警告次数走这条）。 */
+    int count(String player, boolean activeOnly) {
+        if (player == null || player.trim().isEmpty()) {
+            return 0;
+        }
+        String key = normalize(player);
+        Entry entry = fresh(key);
+        if (entry == null) {
+            entry = load(key, peek(key));
+        }
+        if (!activeOnly) {
+            return entry.warns.size();
+        }
+        int count = 0;
+        for (WarnEntry warn : entry.warns) {
+            if (!warn.isRevoked()) {
+                count++;
+            }
+        }
+        return count;
+    }
+
     void invalidate(String player) {
         if (player == null) {
             return;

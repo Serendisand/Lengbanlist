@@ -76,6 +76,9 @@ public class DatabaseManager {
     private final Map<String, Set<String>> sqliteColumns = new HashMap<>();
     private final Map<String, Set<String>> sqliteIndexes = new HashMap<>();
 
+    /** upsert 语句是固定拼出来的，缓存起来别每次写入都重新拼一遍。 */
+    private final Map<String, String> upsertSqlCache = new java.util.concurrent.ConcurrentHashMap<>();
+
     private final Object auditChainLock = new Object();
 
     public DatabaseManager(Lengbanlist plugin) {
@@ -1157,6 +1160,10 @@ public class DatabaseManager {
         return warnCache.get(player, activeOnly);
     }
 
+    public int countWarnings(String player, boolean activeOnly) {
+        return warnCache.count(player, activeOnly);
+    }
+
     List<WarnEntry> loadWarnsForCache(String player) {
         List<Object> args = new ArrayList<>();
         String where = identityPredicate("player", "uuid", identityResolver.resolve(player), args);
@@ -1668,10 +1675,13 @@ public class DatabaseManager {
     }
 
     private String upsertSql(String table, String keyColumn, String[] columns, String[] updateColumns) {
-        StringBuilder sql = new StringBuilder();
-        sql.append("INSERT INTO ").append(table).append(" (").append(join(columns)).append(") VALUES (").append(placeholders(columns.length)).append(") ");
-        sql.append(dialect.upsertTail(keyColumn, updateColumns));
-        return sql.toString();
+        String cacheKey = table + '|' + keyColumn + '|' + join(columns) + '|' + join(updateColumns);
+        return upsertSqlCache.computeIfAbsent(cacheKey, key -> {
+            StringBuilder sql = new StringBuilder();
+            sql.append("INSERT INTO ").append(table).append(" (").append(join(columns)).append(") VALUES (").append(placeholders(columns.length)).append(") ");
+            sql.append(dialect.upsertTail(keyColumn, updateColumns));
+            return sql.toString();
+        });
     }
 
     boolean insertIgnoreInto(String table, String keyColumn, String[] columns, Object... values) {

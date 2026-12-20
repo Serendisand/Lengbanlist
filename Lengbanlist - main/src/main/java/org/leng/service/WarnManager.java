@@ -70,7 +70,11 @@ public class WarnManager {
     }
 
     public int countActiveWarnings(String target) {
-        return db.getWarnings(target, true).size();
+        return db.countWarnings(target, true);
+    }
+
+    public int countWarnedPlayers() {
+        return db.countWarnedPlayers();
     }
 
     public List<WarnEntry> getAllWarnings(String target) {
