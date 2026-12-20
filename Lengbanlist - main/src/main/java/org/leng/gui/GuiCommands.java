@@ -256,6 +256,9 @@ public final class GuiCommands {
             if (!(event.getWhoClicked() instanceof Player)) {
                 return;
             }
+            if (event.getClickedInventory() != event.getView().getTopInventory()) {
+                return;
+            }
             Player player = (Player) event.getWhoClicked();
 
             GuiSessionStore gui = plugin.getGuiSessionStore();
@@ -496,6 +499,9 @@ public final class GuiCommands {
             }
             event.setCancelled(true);
             if (!(event.getWhoClicked() instanceof Player)) {
+                return;
+            }
+            if (event.getClickedInventory() != event.getView().getTopInventory()) {
                 return;
             }
             Player player = (Player) event.getWhoClicked();
