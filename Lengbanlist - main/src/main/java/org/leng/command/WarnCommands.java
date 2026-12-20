@@ -249,6 +249,10 @@ public final class WarnCommands {
                 sender.sendMessage(plugin.getMessagePrefix() + "§c玩家 " + args[0] + " 不在线或不存在。");
                 return true;
             }
+            if (!plugin.getPunishmentGate().canPunish(sender, target.getName())) {
+                MessageUtils.sendMessage(sender, plugin.getModelManager().getCurrentModel().formatImmunityDenied(target.getName()));
+                return true;
+            }
 
 
             if (!plugin.getWarnManager().warnPlayer(target.getName(), CommandTextUtils.getSenderName(sender), "消息违规")) {
