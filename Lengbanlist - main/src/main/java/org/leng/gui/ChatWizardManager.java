@@ -221,6 +221,10 @@ public class ChatWizardManager {
                         return;
                     }
                     cancelWizard(player);
+                    if (!plugin.getPunishmentGate().canPunish(player, target)) {
+                        MessageUtils.sendMessage(player, plugin.getModelManager().getCurrentModel().formatImmunityDenied(target));
+                        return;
+                    }
                     if (!plugin.getWarnManager().warnPlayer(target, player.getName(), reason)) {
                         MessageUtils.sendMessage(player, plugin.getMessagePrefix() + "§c警告写入失败，请稍后再试。");
                         return;

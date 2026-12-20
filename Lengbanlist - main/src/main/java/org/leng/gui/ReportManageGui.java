@@ -690,6 +690,10 @@ public final class ReportManageGui implements Listener {
                     MessageUtils.sendMessage(player, plugin.getMessagePrefix() + "§c你没有权限警告玩家。");
                     return;
                 }
+                if (!plugin.getPunishmentGate().canPunish(player, report.getTarget())) {
+                    MessageUtils.sendMessage(player, plugin.getModelManager().getCurrentModel().formatImmunityDenied(report.getTarget()));
+                    return;
+                }
                 if (!plugin.getWarnManager().warnPlayer(report.getTarget(), player.getName(), extra)) {
                     MessageUtils.sendMessage(player, plugin.getMessagePrefix() + "§c警告写入失败，请稍后再试。");
                     return;
