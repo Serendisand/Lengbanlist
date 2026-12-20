@@ -51,12 +51,17 @@ public final class MuteCommands {
             String timeArg = args[1];
             String rawReason = String.join(" ", Arrays.copyOfRange(args, 2, args.length));
             String reason = CommandArguments.presetReason(plugin, rawReason);
-            if (IpPatternMatcher.normalizeIpOrCidr(target) == null && !plugin.getPunishmentGate().canPunish(sender, target)) {
+            String normalized = IpPatternMatcher.normalizeIpOrCidr(target);
+            boolean ipTarget = normalized != null;
+            boolean allowed = ipTarget
+                    ? plugin.getPunishmentGate().canPunishIpTarget(
+                            plugin.getPunishmentGate().getStaffPriority(sender), normalized)
+                    : plugin.getPunishmentGate().canPunish(sender, target);
+            if (!allowed) {
                 MessageUtils.sendMessage(sender, plugin.getModelManager().getCurrentModel().formatImmunityDenied(target));
                 return true;
             }
-            String normalized = IpPatternMatcher.normalizeIpOrCidr(target);
-            if (normalized != null) target = normalized;
+            if (ipTarget) target = normalized;
             long duration;
             if (timeArg.equalsIgnoreCase("auto")) {
                 duration = plugin.getDurationPolicy().autoMute(target).durationMillis();
@@ -208,7 +213,7 @@ public final class MuteCommands {
 
             // 原消息被聊天过滤拦下了，管理员判定"正常"后要真正把它放出去
             MessageUtils.broadcastToServer("§f<" + target.getName() + "> §f" + pending);
-            target.sendMessage(plugin.getMessagePrefix() + "§a管理员已放行你刚才的消息。");
+            MessageUtils.sendMessage(target, plugin.getMessagePrefix() + "§a管理员已放行你刚才的消息。");
             sender.sendMessage(plugin.getMessagePrefix() + "§a已放行并广播玩家 " + target.getName() + " 的消息。");
             return true;
         }

@@ -62,9 +62,14 @@ public final class WarnCommands {
 
 
             boolean isIp = IpPatternMatcher.looksLikeIp(target);
+            String normalized = isIp ? IpPatternMatcher.normalizeIpOrCidr(target) : null;
 
-
-            if (!isIp && !plugin.getPunishmentGate().canPunish(sender, target)) {
+            boolean allowed = isIp
+                    ? plugin.getPunishmentGate().canPunishIpTarget(
+                            plugin.getPunishmentGate().getStaffPriority(sender),
+                            normalized != null ? normalized : target)
+                    : plugin.getPunishmentGate().canPunish(sender, target);
+            if (!allowed) {
                 MessageUtils.sendMessage(sender, plugin.getModelManager().getCurrentModel().formatImmunityDenied(target));
                 return false;
             }
@@ -74,7 +79,6 @@ public final class WarnCommands {
                     MessageUtils.sendMessage(sender, plugin.getMessagePrefix() + "§c无效的IP地址");
                     return false;
                 }
-                String normalized = IpPatternMatcher.normalizeIpOrCidr(target);
                 if (normalized != null) target = normalized;
             }
 
@@ -256,7 +260,7 @@ public final class WarnCommands {
             if (chatListener != null) {
                 chatListener.takePendingChat(target.getName(), args.length > 1 ? args[1] : null);
             }
-            target.sendMessage(plugin.getMessagePrefix() + "§c你因消息违规被警告一次。");
+            MessageUtils.sendMessage(target, plugin.getMessagePrefix() + "§c你因消息违规被警告一次。");
             sender.sendMessage(plugin.getMessagePrefix() + "§a已警告玩家 " + target.getName() + "。");
             return true;
         }
