@@ -171,10 +171,11 @@ final class LuaValueConverter {
             @Override
             public Varargs invoke(Varargs args) {
                 Material material = Material.matchMaterial(optString(args, 2, ""));
-                if (material == null) {
+                if (material == null || !material.isItem()) {
                     return FALSE;
                 }
-                int amount = Math.max(1, LuaValueConverter.arg(args, 1).optint(1));
+                // 数量夹在 1~64：Lua 传个 1e9 或负数都不该把背包/客户端撑爆
+                int amount = Math.max(1, Math.min(64, LuaValueConverter.arg(args, 1).optint(1)));
                 player.getInventory().addItem(new ItemStack(material, amount));
                 return TRUE;
             }
