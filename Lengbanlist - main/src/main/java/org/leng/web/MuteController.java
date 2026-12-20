@@ -48,6 +48,13 @@ public class MuteController extends WebController {
             }
             String duration = json.has("duration") ? json.get("duration").getAsString() : "7d";
             String reason = json.has("reason") ? json.get("reason").getAsString() : "管理员操作";
+            boolean isIp = org.leng.util.IpPatternMatcher.looksLikeIp(target);
+            String normalized = isIp ? org.leng.util.IpPatternMatcher.normalizeIpOrCidr(target) : null;
+            if (isIp && normalized == null) {
+                WebResponse.sendError(exchange, 400, "无效的 IP 或 CIDR 格式");
+                return;
+            }
+            final String finalTarget = normalized != null ? normalized : target;
             String staff = authManager.resolveActor(extractToken(exchange));
             final String finalStaff = staff;
 
@@ -58,11 +65,11 @@ public class MuteController extends WebController {
             AtomicReference<String> outcome = new AtomicReference<>("ok");
             boolean completed = runSync(exchange, () -> {
                 if (!plugin.getPunishmentGate().canPunishIpTarget(
-                        plugin.getPunishmentGate().getWebOperatorPriority(), target)) {
+                        plugin.getPunishmentGate().getWebOperatorPriority(), finalTarget)) {
                     outcome.set("403");
                     return;
                 }
-                Long newEnd = plugin.getMuteManager().mutePlayer(new MuteEntry(target, finalStaff, endTime, reason));
+                Long newEnd = plugin.getMuteManager().mutePlayer(new MuteEntry(finalTarget, finalStaff, endTime, reason));
                 if (newEnd == null) {
                     outcome.set("noop");
                 }
@@ -79,7 +86,7 @@ public class MuteController extends WebController {
 
             JsonObject result = new JsonObject();
             result.addProperty("success", true);
-            result.addProperty("message", target + " 已被禁言,时长: " + TimeFormats.formatDuration(durationMs));
+            result.addProperty("message", finalTarget + " 已被禁言,时长: " + TimeFormats.formatDuration(durationMs));
             WebResponse.sendJson(exchange, 200, result.toString());
         } catch (IOException e) {
             WebResponse.sendError(exchange, 413, e.getMessage());
@@ -107,29 +114,36 @@ public class MuteController extends WebController {
                 return;
             }
             final String finalActor = authManager.resolveActor(extractToken(exchange));
+            boolean isIp = org.leng.util.IpPatternMatcher.looksLikeIp(target);
+            String normalized = isIp ? org.leng.util.IpPatternMatcher.normalizeIpOrCidr(target) : null;
+            if (isIp && normalized == null) {
+                WebResponse.sendError(exchange, 400, "无效的 IP 或 CIDR 格式");
+                return;
+            }
+            final String finalTarget = normalized != null ? normalized : target;
 
             AtomicReference<Boolean> permissionDenied = new AtomicReference<>(false);
             AtomicBoolean removed = new AtomicBoolean(false);
             boolean completed = runSync(exchange, () -> {
-                if (!plugin.getPunishmentGate().canPunishIpTarget(plugin.getPunishmentGate().getWebOperatorPriority(), target)) {
+                if (!plugin.getPunishmentGate().canPunishIpTarget(plugin.getPunishmentGate().getWebOperatorPriority(), finalTarget)) {
                     permissionDenied.set(true);
                     return;
                 }
-                removed.set(plugin.getMuteManager().unmutePlayer(target, finalActor));
+                removed.set(plugin.getMuteManager().unmutePlayer(finalTarget, finalActor));
             });
             if (!completed) return;
             if (permissionDenied.get()) {
                 WebResponse.sendError(exchange, 403, "目标权重高于操作者,无法执行");
                 return;
             }
-            if (!removed.get() && plugin.getMuteManager().isPlayerMuted(target)) {
+            if (!removed.get() && plugin.getMuteManager().isPlayerMuted(finalTarget)) {
                 WebResponse.sendError(exchange, 500, "解除禁言失败，请查看控制台日志");
                 return;
             }
 
             JsonObject result = new JsonObject();
             result.addProperty("success", true);
-            result.addProperty("message", target + " 已被解除禁言");
+            result.addProperty("message", finalTarget + " 已被解除禁言");
             WebResponse.sendJson(exchange, 200, result.toString());
         } catch (IOException e) {
             WebResponse.sendError(exchange, 413, e.getMessage());
