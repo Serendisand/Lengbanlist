@@ -7,28 +7,34 @@ import java.util.List;
 
 public class PlayerIpHistoryService {
 
+    private static final String[] EXTRA_NON_PUBLIC_CIDRS = {
+            "100.64.0.0/10",   // CGNAT
+            "192.0.0.0/24",    // IETF 协议保留
+            "192.0.2.0/24",    // TEST-NET-1
+            "198.18.0.0/15",   // 基准测试
+            "198.51.100.0/24", // TEST-NET-2
+            "203.0.113.0/24",  // TEST-NET-3
+            "224.0.0.0/4",     // 组播
+            "240.0.0.0/4",     // 保留段
+            "ff00::/8",        // IPv6 组播
+            "2001:db8::/32"    // IPv6 文档段
+    };
+
+    /** 是否是可在公网路由的单播 IP；非法字符串、内网/回环/组播与文档段都算非公网。 */
     public static boolean isPublicIp(String ip) {
         if (ip == null) return false;
-        if (ip.startsWith("10.") || ip.startsWith("127.") || ip.startsWith("192.168.")) {
+        String normalized = org.leng.util.IpPatternMatcher.normalizeIpOrCidr(ip);
+        if (normalized == null || !org.leng.util.IpPatternMatcher.isIp(normalized)) {
             return false;
         }
-        if (ip.startsWith("172.")) {
-            int dot = ip.indexOf('.', 4);
-            if (dot > 0) {
-                try {
-                    int secondOctet = Integer.parseInt(ip.substring(4, dot));
-                    if (secondOctet >= 16 && secondOctet <= 31) {
-                        return false;
-                    }
-                } catch (NumberFormatException ignored) {
-                }
+        if (org.leng.util.IpPatternMatcher.isLoopback(normalized)
+                || org.leng.util.IpPatternMatcher.isPrivateOrReserved(normalized)) {
+            return false;
+        }
+        for (String cidr : EXTRA_NON_PUBLIC_CIDRS) {
+            if (org.leng.util.IpPatternMatcher.cidrMatches(normalized, cidr)) {
+                return false;
             }
-        }
-        if (ip.equalsIgnoreCase("::1") || ip.equals("0:0:0:0:0:0:0:1")) {
-            return false;
-        }
-        if (ip.startsWith("fd") || ip.startsWith("fc")) {
-            return false;
         }
         return true;
     }
