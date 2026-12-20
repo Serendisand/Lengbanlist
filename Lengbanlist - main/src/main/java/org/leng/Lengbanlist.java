@@ -522,6 +522,11 @@ void shutdownStorage() {
         closeQuietly(modelMarketClient, "模型市场");
         closeQuietly(extensionMarketClient, "扩展市场");
         closeQuietly(ipAssociationManager, "IP 关联");
+        try {
+            org.leng.integration.IpGeoLocator.closeShared();
+        } catch (Exception e) {
+            getLogger().warning("关闭 IP 归属地客户端时出错: " + e.getMessage());
+        }
     }
 
     private void closeQuietly(AutoCloseable closeable, String name) {

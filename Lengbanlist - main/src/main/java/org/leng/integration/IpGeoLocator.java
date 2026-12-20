@@ -37,6 +37,15 @@ public final class IpGeoLocator {
         return local;
     }
 
+    /** 停服时释放共享客户端，避免残留 HttpClient 选择器线程。 */
+    public static void closeShared() {
+        HttpDownloader local = sharedDownloads;
+        sharedDownloads = null;
+        if (local != null) {
+            local.close();
+        }
+    }
+
     public String lookup(String ip) {
         if (ip == null || ip.isEmpty() || !org.leng.util.IpPatternMatcher.isIp(ip)) {
             return null;
