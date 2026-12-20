@@ -84,14 +84,23 @@ final class LoginAttemptGuard {
         Iterator<Map.Entry<String, State>> it = states.entrySet().iterator();
         while (it.hasNext()) {
             State state = it.next().getValue();
-            if (state.lockedUntil <= now && !isOpenWindow(state, now)) {
-                it.remove();
-            } else if (state.lockedUntil <= now && state.failures == 0) {
+            // 只清过期的或已清零的；正在窗口内累计的失败次数和生效中的锁定都要保留
+            if (state.lockedUntil > now) {
+                continue;
+            }
+            if (isOpenWindow(state, now) || state.failures == 0) {
                 it.remove();
             }
         }
         if (states.size() >= MAX_TRACKED_IPS) {
-            states.clear();
+            // 极端情况下仍超上限：优先淘汰最早的普通计数，锁定中的条目最后再动
+            Iterator<Map.Entry<String, State>> second = states.entrySet().iterator();
+            while (second.hasNext() && states.size() >= MAX_TRACKED_IPS) {
+                State state = second.next().getValue();
+                if (state.lockedUntil <= now) {
+                    second.remove();
+                }
+            }
         }
     }
 }
