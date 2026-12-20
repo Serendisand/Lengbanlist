@@ -96,11 +96,23 @@ public class ExportController extends WebController {
         }
     }
 
-    private static String csv(String value) {
+    /**
+     * CSV 转义。以 {@code = + - @} 开头的单元格会被表格软件当成公式执行，
+     * 前置一个单引号按纯文本处理（OWASP CSV Injection 防护）。
+     */
+    static String csv(String value) {
         if (value == null) return "";
-        boolean needQuote = value.contains(",") || value.contains("\"") || value.contains("\n");
+        if (!value.isEmpty() && isFormulaTrigger(value.charAt(0))) {
+            value = "'" + value;
+        }
+        boolean needQuote = value.contains(",") || value.contains("\"")
+                || value.contains("\n") || value.contains("\r");
         if (!needQuote) return value;
         return "\"" + value.replace("\"", "\"\"") + "\"";
+    }
+
+    private static boolean isFormulaTrigger(char c) {
+        return c == '=' || c == '+' || c == '-' || c == '@' || c == '\t' || c == '\r';
     }
 
     private void writeCsv(HttpExchange exchange, String filename, String body) throws IOException {
