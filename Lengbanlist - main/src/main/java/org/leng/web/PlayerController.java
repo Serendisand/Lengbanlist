@@ -270,7 +270,7 @@ public class PlayerController extends WebController {
                 try {
                     params.put(java.net.URLDecoder.decode(pair.substring(0, eq), "UTF-8"),
                             java.net.URLDecoder.decode(pair.substring(eq + 1), "UTF-8"));
-                } catch (java.io.UnsupportedEncodingException ignored) {}
+                } catch (IllegalArgumentException | java.io.UnsupportedEncodingException ignored) {}
             }
         }
         return params;
