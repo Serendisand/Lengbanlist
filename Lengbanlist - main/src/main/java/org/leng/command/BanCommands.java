@@ -442,7 +442,11 @@ public final class BanCommands {
             }
 
 
-            if (!isIp && !plugin.getPunishmentGate().canPunish(sender, target)) {
+            boolean allowed = isIp
+                    ? plugin.getPunishmentGate().canPunishIpTarget(
+                            plugin.getPunishmentGate().getStaffPriority(sender), target)
+                    : plugin.getPunishmentGate().canPunish(sender, target);
+            if (!allowed) {
                 MessageUtils.sendMessage(sender, plugin.getModelManager().getCurrentModel().formatImmunityDenied(target));
                 return true;
             }
