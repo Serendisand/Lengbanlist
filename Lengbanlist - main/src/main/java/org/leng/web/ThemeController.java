@@ -152,7 +152,8 @@ public class ThemeController extends WebController {
     private void handleThemeFile(HttpExchange exchange) {
         try {
             String path = exchange.getRequestURI().getPath();
-            String filename = path.substring("/api/theme/file/".length());
+            String prefix = "/api/theme/file/";
+            String filename = path != null && path.startsWith(prefix) ? path.substring(prefix.length()) : "";
 
             if (filename.isEmpty() || !filename.matches("[a-zA-Z0-9.\\-]+")) {
                 WebResponse.sendError(exchange, 400, "非法文件名");
