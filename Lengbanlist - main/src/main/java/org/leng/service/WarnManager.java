@@ -280,7 +280,11 @@ public class WarnManager {
 
     private void broadcastOrLog(String message) {
         if (policy.broadcast()) {
-            plugin.getServer().broadcastMessage(message);
+            if (org.leng.util.ServerScheduler.isFolia()) {
+                MessageUtils.broadcastToServer(message);
+            } else {
+                plugin.getServer().broadcastMessage(message);
+            }
         } else if (plugin.getLogger() != null) {
             plugin.getLogger().info(ChatColor.stripColor(message));
         }

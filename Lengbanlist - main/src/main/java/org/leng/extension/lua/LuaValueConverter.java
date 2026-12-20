@@ -132,7 +132,7 @@ final class LuaValueConverter {
         table.set("send", new VarArgFunction() {
             @Override
             public Varargs invoke(Varargs args) {
-                player.sendMessage(LuaValueConverter.arg(args, 1).tojstring());
+                org.leng.util.MessageUtils.sendMessage(player, LuaValueConverter.arg(args, 1).tojstring());
                 return NONE;
             }
         });

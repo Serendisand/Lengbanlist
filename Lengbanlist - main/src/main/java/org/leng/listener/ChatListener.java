@@ -81,7 +81,7 @@ public class ChatListener implements Listener {
 
         if (plugin.isFeatureAvailable("mute") && plugin.getMuteManager().isPlayerMuted(player)) {
             event.setCancelled(true);
-            player.sendMessage(plugin.getMessagePrefix() + "§c你不准说话喵！");
+            MessageUtils.sendMessage(player, plugin.getMessagePrefix() + "§c你不准说话喵！");
             return;
         }
 
@@ -126,7 +126,7 @@ public class ChatListener implements Listener {
                 muteReason = null;
             }
 
-            player.sendMessage(plugin.getMessagePrefix() + "§c警告：你的消息中包含违禁词，已被替换为「喵」。");
+            MessageUtils.sendMessage(player, plugin.getMessagePrefix() + "§c警告：你的消息中包含违禁词，已被替换为「喵」。");
             // 禁言写入、警告写入和自动封禁检查都要在主线程做；聊天事件本身是异步的。
             ServerScheduler.runTask(plugin, player, () -> {
                 if (triggerMute) {
@@ -137,7 +137,7 @@ public class ChatListener implements Listener {
                             || (existingEnd != Long.MAX_VALUE && muteEnd > existingEnd)) {
                         plugin.getMuteManager().mutePlayer(new MuteEntry(player.getName(), "System",
                                 muteEnd, muteReason));
-                        player.sendMessage(plugin.getMessagePrefix() + "§c你因多次使用违禁词被自动禁言 "
+                        MessageUtils.sendMessage(player, plugin.getMessagePrefix() + "§c你因多次使用违禁词被自动禁言 "
                                 + TimeFormats.formatDuration(muteDurationMillis) + "！");
                     }
                 }

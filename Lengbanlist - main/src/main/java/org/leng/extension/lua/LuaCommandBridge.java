@@ -89,14 +89,16 @@ final class LuaCommandBridge {
         context.set("reply", new VarArgFunction() {
             @Override
             public Varargs invoke(Varargs callArgs) {
-                sender.sendMessage(owner.plugin().getMessagePrefix() + LuaValueConverter.arg(callArgs, 1).tojstring());
+                org.leng.util.MessageUtils.sendMessage(sender,
+                        owner.plugin().getMessagePrefix() + LuaValueConverter.arg(callArgs, 1).tojstring());
                 return NONE;
             }
         });
         context.set("usage", new VarArgFunction() {
             @Override
             public Varargs invoke(Varargs callArgs) {
-                sender.sendMessage(owner.plugin().getMessagePrefix() + "§c用法: §f" + usage);
+                org.leng.util.MessageUtils.sendMessage(sender,
+                        owner.plugin().getMessagePrefix() + "§c用法: §f" + usage);
                 return NONE;
             }
         });
@@ -126,7 +128,8 @@ final class LuaCommandBridge {
             LuaValue first = result.arg1();
             if (first.isboolean() && !first.toboolean()) {
                 if (subcommand) {
-                    sender.sendMessage(owner.plugin().getMessagePrefix() + "§c用法: §f" + usage);
+                    org.leng.util.MessageUtils.sendMessage(sender,
+                            owner.plugin().getMessagePrefix() + "§c用法: §f" + usage);
                     return true;
                 }
                 return false;

@@ -56,7 +56,7 @@ public class ExpiryReminderJob implements Runnable {
             for (Player player : Bukkit.getOnlinePlayers()) {
                 if (player.hasPermission("lengbanlist.audit")) {
                     for (String msg : messages) {
-                        player.sendMessage(msg);
+                        org.leng.util.MessageUtils.sendMessage(player, msg);
                     }
                 }
             }
