@@ -186,7 +186,7 @@ public class PlayerJoinListener implements Listener {
 
     private void handleVpnDetection(Player player, String ip, String action) {
         String prefix = plugin.getMessagePrefix();
-        switch (action.toLowerCase(java.util.Locale.ROOT)) {
+        switch (action == null ? "warn" : action.toLowerCase(java.util.Locale.ROOT)) {
             case "ban":
                 String banDurationStr = plugin.getConfig().getString("vpn-detection.ban-duration", "7d");
                 String banReason = plugin.getConfig().getString("vpn-detection.ban-reason", "使用代理/VPN 登录");
@@ -203,7 +203,7 @@ public class PlayerJoinListener implements Listener {
                 player.kickPlayer("§c检测到代理/VPN 连接\n\n§f" + banReason + "\n§e请联系管理员解决");
                 for (Player online : Bukkit.getOnlinePlayers()) {
                     if (online.hasPermission("lengbanlist.check") || online.isOp()) {
-                        online.sendMessage("§7[§cVPN检测§7] " + prefix + "§c" + player.getName() + " §e因使用代理/VPN 已被自动封禁");
+                        MessageUtils.sendMessage(online, "§7[§cVPN检测§7] " + prefix + "§c" + player.getName() + " §e因使用代理/VPN 已被自动封禁");
                     }
                 }
                 Bukkit.getConsoleSender().sendMessage("§7[§cVPN检测§7] " + player.getName() + " 因使用代理/VPN 已被自动封禁 (IP: " + ip + ")");
@@ -213,7 +213,7 @@ public class PlayerJoinListener implements Listener {
                 player.kickPlayer("§c检测到代理/VPN 连接\n\n§f" + kickMsg);
                 for (Player online : Bukkit.getOnlinePlayers()) {
                     if (online.hasPermission("lengbanlist.check") || online.isOp()) {
-                        online.sendMessage("§7[§cVPN检测§7] " + prefix + "§e" + player.getName() + " §e因使用代理/VPN 被踢出");
+                        MessageUtils.sendMessage(online, "§7[§cVPN检测§7] " + prefix + "§e" + player.getName() + " §e因使用代理/VPN 被踢出");
                     }
                 }
                 Bukkit.getConsoleSender().sendMessage("§7[§cVPN检测§7] " + player.getName() + " 因使用代理/VPN 被踢出 (IP: " + ip + ")");
@@ -221,7 +221,7 @@ public class PlayerJoinListener implements Listener {
             default:
                 for (Player online : Bukkit.getOnlinePlayers()) {
                     if (online.hasPermission("lengbanlist.check") || online.isOp()) {
-                        online.sendMessage("§7[§cVPN检测§7] " + prefix + "§e" + player.getName() + " §c可能正在使用代理/VPN 登录");
+                        MessageUtils.sendMessage(online, "§7[§cVPN检测§7] " + prefix + "§e" + player.getName() + " §c可能正在使用代理/VPN 登录");
                     }
                 }
                 Bukkit.getConsoleSender().sendMessage("§7[§cVPN检测§7] " + player.getName() + " 可能正在使用代理/VPN (IP: " + ip + ")");
