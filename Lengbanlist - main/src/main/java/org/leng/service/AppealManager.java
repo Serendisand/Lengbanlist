@@ -205,7 +205,8 @@ public class AppealManager {
     }
 
     private void purgeExpiredTickets(long now) {
-        if (tickets.size() < 256) {
+        int limit = 2048;
+        if (tickets.size() < limit) {
             return;
         }
         List<String> expired = new ArrayList<>();
@@ -216,6 +217,9 @@ public class AppealManager {
         }
         for (String key : expired) {
             tickets.remove(key);
+        }
+        if (tickets.size() >= limit) {
+            tickets.clear();
         }
     }
 }
