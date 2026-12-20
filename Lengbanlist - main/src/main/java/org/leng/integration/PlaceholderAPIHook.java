@@ -12,10 +12,39 @@ import java.util.Locale;
 
 public class PlaceholderAPIHook extends PlaceholderExpansion {
 
+    /** 计分板类插件可能每 tick 取一次占位符，聚合查询别每次都打数据库。 */
+    private static final long AGGREGATE_TTL_MS = 5_000L;
+
+    private record AggregateCounts(int bans, int ipBans, int mutes, int pendingReports, long expiresAt) {
+    }
+
     private final Lengbanlist plugin;
+    private volatile AggregateCounts aggregateCounts;
 
     public PlaceholderAPIHook(Lengbanlist plugin) {
         this.plugin = plugin;
+    }
+
+    private AggregateCounts aggregateCounts() {
+        AggregateCounts cached = aggregateCounts;
+        long now = System.currentTimeMillis();
+        if (cached != null && cached.expiresAt() > now) {
+            return cached;
+        }
+        synchronized (this) {
+            cached = aggregateCounts;
+            if (cached != null && cached.expiresAt() > now) {
+                return cached;
+            }
+            cached = new AggregateCounts(
+                    plugin.getBanManager().countActiveBans(),
+                    plugin.getBanManager().countActiveIpBans(),
+                    plugin.getMuteManager().countActiveMutes(),
+                    plugin.getReportManager().getPendingReportCount(),
+                    now + AGGREGATE_TTL_MS);
+            aggregateCounts = cached;
+        }
+        return cached;
     }
 
     @Override
@@ -47,19 +76,20 @@ public class PlaceholderAPIHook extends PlaceholderExpansion {
         String lower = params.toLowerCase(Locale.ROOT);
 
         if (lower.equals("bans")) {
-            return String.valueOf(plugin.getBanManager().countActiveBans());
+            return String.valueOf(aggregateCounts().bans());
         }
         if (lower.equals("ip_bans")) {
-            return String.valueOf(plugin.getBanManager().countActiveIpBans());
+            return String.valueOf(aggregateCounts().ipBans());
         }
         if (lower.equals("total_bans")) {
-            return String.valueOf(plugin.getBanManager().countActiveBans() + plugin.getBanManager().countActiveIpBans());
+            AggregateCounts counts = aggregateCounts();
+            return String.valueOf(counts.bans() + counts.ipBans());
         }
         if (lower.equals("mutes")) {
-            return String.valueOf(plugin.getMuteManager().countActiveMutes());
+            return String.valueOf(aggregateCounts().mutes());
         }
         if (lower.equals("pending_reports")) {
-            return String.valueOf(plugin.getReportManager().getPendingReportCount());
+            return String.valueOf(aggregateCounts().pendingReports());
         }
 
         if (lower.equals("banned")) {
