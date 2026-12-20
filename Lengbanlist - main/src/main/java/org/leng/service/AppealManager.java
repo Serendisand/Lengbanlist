@@ -101,9 +101,16 @@ public class AppealManager {
         if (body.length() < minLength) {
             return new Submit(false, "申诉理由至少需要 " + minLength + " 个字", "");
         }
+        int maxLength = Math.max(minLength, intSetting("appeal.max-reason-length", 2000));
+        if (body.length() > maxLength) {
+            return new Submit(false, "申诉理由不能超过 " + maxLength + " 个字", "");
+        }
         String contactText = contact == null ? "" : contact.trim();
         if (booleanSetting("appeal.require-contact", false) && contactText.isEmpty()) {
             return new Submit(false, "请填写联系方式，方便管理员回复你", "");
+        }
+        if (contactText.length() > 200) {
+            return new Submit(false, "联系方式不能超过 200 个字", "");
         }
         DatabaseManager db = plugin.getDatabaseManager();
         PlayerIdentity identity = db.resolveIdentity(pending.player());

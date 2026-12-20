@@ -159,6 +159,7 @@ appeal:
   public-url: ""                # 对玩家可见的申诉地址，填了会附在封禁踢出提示里，例如 https://mc.example.com/appeal
   require-contact: false        # 是否必填联系方式
   min-reason-length: 10         # 申诉理由最少字数
+  max-reason-length: 2000       # 申诉理由最多字数
   cooldown-seconds: 600         # 同一玩家两次申诉的最小间隔（秒）
   max-pending: 3                # 同一玩家最多允许几条未处理申诉
   ticket-ttl-minutes: 30        # 查询凭证有效期（分钟），过期需重新查询

@@ -65,6 +65,7 @@ warn-escalation:
 - 举报管理界面的“警告”按钮复用 `preset-reasons`；不填预设也可以选“自定义原因”走聊天输入。
 - 举报管理界面的“处罚举报人”可以暂时禁用其举报功能（1h/1d/7d/30d）或直接封禁；禁用记录存数据库，重启不丢。
 - 举报提交冷却仍是 `report-cooldown-seconds`；另有 `report-rate-limit`（窗口内最多几条）防止刷举报。
+- 网页申诉（`appeal.public-enabled`）的公开提交接口限制理由字数（`appeal.min-reason-length` / `appeal.max-reason-length`，默认 10 ~ 2000 字）与联系方式长度（最多 200 字），并由 Web 全局限流挡刷。
 
 ## Web 面板（config.yml 的 `web` 段）
 
