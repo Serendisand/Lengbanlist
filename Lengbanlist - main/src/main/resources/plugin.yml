@@ -6,6 +6,10 @@ folia-supported: true
 softdepend:
   - PlaceholderAPI
   - LuckPerms
+loadbefore:
+  - Essentials
+  - WorldEdit
+  - TrChat
 authors: 
   - Serendisand
 description: >

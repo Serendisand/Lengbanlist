@@ -5,8 +5,10 @@ import org.bukkit.command.Command;
 import org.bukkit.command.CommandExecutor;
 import org.bukkit.command.CommandSender;
 import org.bukkit.command.CommandMap;
+import org.bukkit.command.PluginCommand;
 import org.bukkit.command.TabCompleter;
 import org.bukkit.plugin.PluginManager;
+import org.bukkit.scheduler.BukkitTask;
 import org.leng.Lengbanlist;
 import org.leng.api.CommandSpec;
 import org.leng.extension.BuiltinFeatureCatalog;
@@ -30,6 +32,14 @@ public class CommandRegistry {
     private final Lengbanlist plugin;
     private final ExtensionRegistry extensions;
     private final Map<String, FeatureGatedCommand> registered = new LinkedHashMap<>();
+
+    private final Map<String, Command> displaced = new LinkedHashMap<>();
+
+    private final Map<String, Long> lastClaimLog = new LinkedHashMap<>();
+
+    private BukkitTask claimGuard;
+
+    private boolean filterInstalled;
 
     /** 扩展提供的子命令，键为子命令名（小写）。它们不进 Bukkit 命令表，由父命令分派。 */
     private final Map<String, Spec> subcommands = new LinkedHashMap<>();
@@ -62,6 +72,7 @@ public class CommandRegistry {
         if (commandMap == null) {
             return;
         }
+        installFilter(commandMap);
         boolean changed = false;
 
         // 先摘掉已经不属于任何提供者的命令。卸载扩展（或 /lban reload 重载它）之后，
@@ -103,7 +114,14 @@ public class CommandRegistry {
                 }
                 FeatureGatedCommand command = new FeatureGatedCommand(plugin, extensions, spec.name(), spec.feature(), spec.permission(),
                         spec.description(), spec.usage(), new ArrayList<>(), spec.executor(), spec.tabCompleter());
-                boolean bareName = commandMap.register(plugin.getName().toLowerCase(Locale.ROOT), command);
+                String prefix = plugin.getName().toLowerCase(Locale.ROOT);
+                boolean bareName = commandMap.register(prefix, command);
+                Command displacedCommand = claim(knownCommands(commandMap), prefix, spec.name(), command);
+                if (displacedCommand != null) {
+                    displaced.putIfAbsent(spec.name(), displacedCommand);
+                    bareName = true;
+                    plugin.getLogger().info("命令 /" + spec.name() + " 已从 " + ownerOf(displacedCommand) + " 接管");
+                }
                 registered.put(spec.name(), command);
                 changed = true;
                 if (bareName) {
@@ -116,6 +134,7 @@ public class CommandRegistry {
                 plugin.getLogger().warning("刷新命令 " + spec.name() + " 时出错: " + t);
             }
         }
+        ensureClaimGuard();
         if (changed) {
             syncClientCommands();
         }
@@ -216,6 +235,150 @@ public class CommandRegistry {
         return completed == null ? List.of() : completed;
     }
 
+    private String ownerOf(Command command) {
+        if (command instanceof PluginCommand) {
+            return ((PluginCommand) command).getPlugin().getName();
+        }
+        return command.getName();
+    }
+
+    private void ensureClaimGuard() {
+        if (claimGuard != null || Bukkit.getServer() == null) {
+            return;
+        }
+        try {
+            claimGuard = Bukkit.getScheduler().runTaskTimer(plugin, this::reclaimBareNames, 20L, 40L);
+        } catch (Throwable t) {
+            plugin.getLogger().warning("启动命令名守护任务失败: " + t.getMessage());
+        }
+    }
+
+    private void reclaimBareNames() {
+        CommandMap commandMap = commandMap();
+        if (commandMap == null) {
+            return;
+        }
+        Map<String, Command> known = knownCommands(commandMap);
+        if (known == null) {
+            return;
+        }
+        long now = System.currentTimeMillis();
+        for (Map.Entry<String, Command> entry : reservedCommands().entrySet()) {
+            String label = entry.getKey();
+            Command command = entry.getValue();
+            Command previous = known.get(label);
+            if (previous == command) {
+                continue;
+            }
+            known.put(label, command);
+            if (previous == null) {
+                continue;
+            }
+            displaced.putIfAbsent(label, previous);
+            Long last = lastClaimLog.get(label);
+            if (last == null || now - last > 60000L) {
+                lastClaimLog.put(label, now);
+                plugin.getLogger().info("命令 /" + label + " 被 " + ownerOf(previous) + " 重新注册，已取回");
+            }
+        }
+    }
+
+    Command ownedCommand(String label) {
+        if (label == null) {
+            return null;
+        }
+        return reservedCommands().get(label.toLowerCase(Locale.ROOT));
+    }
+
+    private Map<String, Command> reservedCommands() {
+        Map<String, Command> names = new LinkedHashMap<>();
+        String prefix = plugin.getName().toLowerCase(Locale.ROOT);
+        for (Map.Entry<String, FeatureGatedCommand> entry : registered.entrySet()) {
+            names.put(entry.getKey(), entry.getValue());
+            names.put(prefix + ":" + entry.getKey(), entry.getValue());
+        }
+        try {
+            Map<String, Map<String, Object>> declared = plugin.getDescription().getCommands();
+            if (declared != null) {
+                for (Map.Entry<String, Map<String, Object>> entry : declared.entrySet()) {
+                    Command command = plugin.getCommand(entry.getKey());
+                    if (command == null) {
+                        continue;
+                    }
+                    String label = entry.getKey().toLowerCase(Locale.ROOT);
+                    names.put(label, command);
+                    names.put(prefix + ":" + label, command);
+                    Object aliases = entry.getValue().get("aliases");
+                    if (aliases instanceof Iterable) {
+                        for (Object alias : (Iterable<?>) aliases) {
+                            if (alias == null) {
+                                continue;
+                            }
+                            String name = String.valueOf(alias).toLowerCase(Locale.ROOT);
+                            names.put(name, command);
+                            names.put(prefix + ":" + name, command);
+                        }
+                    }
+                }
+            }
+        } catch (Throwable t) {
+            plugin.getLogger().fine("读取 plugin.yml 命令声明跳过: " + t.getClass().getSimpleName());
+        }
+        return names;
+    }
+
+    void reportRejectedRegistration(String label, Command command) {
+        long now = System.currentTimeMillis();
+        Long last = lastClaimLog.get(label);
+        if (last != null && now - last <= 60000L) {
+            return;
+        }
+        lastClaimLog.put(label, now);
+        plugin.getLogger().info("已拒绝 " + ownerOf(command) + " 注册 /" + label + "，该命令名由本插件保留");
+    }
+
+    private void installFilter(CommandMap commandMap) {
+        if (filterInstalled) {
+            return;
+        }
+        Field field = findField(commandMap.getClass(), "knownCommands");
+        if (field == null) {
+            plugin.getLogger().warning("无法读取 CommandMap 注册表，命令名过滤未启用。");
+            return;
+        }
+        try {
+            Object value = field.get(commandMap);
+            if (value instanceof CommandNameFilter) {
+                filterInstalled = true;
+                return;
+            }
+            if (!(value instanceof Map)) {
+                plugin.getLogger().warning("CommandMap 注册表类型异常，命令名过滤未启用。");
+                return;
+            }
+            @SuppressWarnings("unchecked")
+            Map<String, Command> known = (Map<String, Command>) value;
+            field.set(commandMap, new CommandNameFilter(known, this));
+            filterInstalled = true;
+            plugin.getLogger().info("已接管命令注册表：其他插件无法再占用本插件的命令名");
+        } catch (Throwable t) {
+            plugin.getLogger().warning("接管命令注册表失败，改由定时巡检兜底: " + t);
+        }
+    }
+
+    private Command claim(Map<String, Command> known, String prefix, String label, Command command) {
+        if (known == null) {
+            return null;
+        }
+        Command previous = known.get(label);
+        if (previous == command) {
+            return null;
+        }
+        known.put(prefix + ":" + label, command);
+        known.put(label, command);
+        return previous;
+    }
+
     private void unregister(CommandMap commandMap, Command command) {
         Map<String, Command> known = knownCommands(commandMap);
         if (known == null) {
@@ -235,6 +398,13 @@ public class CommandRegistry {
                 }
             } catch (Exception e) {
                 plugin.getLogger().warning("注销命令 " + command.getName() + " 失败: " + e.getMessage());
+            }
+        }
+        for (Iterator<Map.Entry<String, Command>> it = displaced.entrySet().iterator(); it.hasNext(); ) {
+            Map.Entry<String, Command> entry = it.next();
+            if (known.get(entry.getKey()) == null) {
+                known.put(entry.getKey(), entry.getValue());
+                it.remove();
             }
         }
     }
